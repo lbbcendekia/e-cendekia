@@ -32,9 +32,9 @@
         "Salah"
       ],
       "statements": [
-        "PERNYATAAN 1",
-        "PERNYATAAN 2",
-        "PERNYATAAN 3"
+        "Banyaknya anggota ruang sampel dari percobaan yang dilakukan Kevin adalah 8.",
+        "Banyaknya titik sampel dari kejadian terambilnya sebuah bola bernomor prima adalah 5.",
+        "Peluang Kevin mendapatkan bola bernomor prima adalah 58."
       ],
       "answer": [
         "Benar",
@@ -172,9 +172,9 @@
         "Salah"
       ],
       "statements": [
-        "PERNYATAAN 1",
-        "PERNYATAAN 2",
-        "PERNYATAAN 3"
+        "(1) Panjang AC + PQ adalah 18 cm.",
+        "(2) Panjang BC + QR adalah 22 cm.",
+        "(3) Panjang AB + PR adalah 25 cm."
       ],
       "answer": [
         "Benar",
@@ -239,9 +239,9 @@
         "Salah"
       ],
       "statements": [
-        "PERNYATAAN 1",
-        "PERNYATAAN 2",
-        "PERNYATAAN 3"
+        "(1) Panjang DF adalah 18,2 cm.",
+        "(2) Panjang BG adalah 20 cm.",
+        "(3) Perbandingan panjang CF dan DF adalah 1 : 4"
       ],
       "answer": [
         "Salah",
