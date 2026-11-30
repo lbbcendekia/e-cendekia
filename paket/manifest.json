@@ -1,9 +1,9 @@
 [
   {
-    "title": "Tryout SD Kelas 6 — Simulasi",
-    "subtitle": "Matematika & IPA • 4 Opsi, MCMA & Kategori",
-    "questionCount": 3,
-    "duration": 30,
-    "file": "contoh-tryout-sd.json"
+    "title": "Paket Tryout LBB",
+    "subtitle": "Matematika & IPA • Pilihan Ganda, MCMA & Kategori",
+    "questionCount": 10,
+    "duration": 60,
+    "file": "paket-tryout-lbb.json"
   }
 ]
