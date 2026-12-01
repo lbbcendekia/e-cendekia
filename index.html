@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@latest"></script>
 
-  <link rel="stylesheet" href="css/style.css?v=16" />
+  <link rel="stylesheet" href="css/style.css?v=19" />
 </head>
 <body>
 
@@ -46,9 +46,9 @@
             <i data-lucide="graduation-cap"></i>
           </div>
 
-          <h1 class="showcase-title">Cendekia CBT Platform</h1>
+          <h1 class="showcase-title">Website Tryout Cendekia</h1>
           <p class="showcase-desc">
-            Sistem ujian berbasis web yang cepat, akurat, dan mudah digunakan di komputer/tablet/handphone.
+            Sistem ujian berbasis web yang cepat, akurat, dan dapat diakses dari berbagai perangkat dimana saja.
           </p>
           <div class="showcase-accent-line"></div>
         </div>
@@ -64,48 +64,27 @@
             </button>
           </div>
 
-          <!-- MODE 1: FORM PESERTA UJIAN (2 LANGKAH: PILIH PAKET -> ISI BIODATA) -->
+          <!-- MODE 1: FORM PESERTA UJIAN (IDENTITAS + TOKEN PENENTU KELAS) -->
           <div id="studentLoginPane">
-            <!-- LANGKAH 1: DAFTAR PAKET TERSEDIA -->
-            <div id="packetSelectionStep">
-              <div class="form-top-icon">
-                <i data-lucide="book-open-check"></i>
-              </div>
+            <div id="studentIdentityStep">
+              
+              <h2 class="form-card-title">Masukkan Identitas Peserta</h2>
+              <p class="form-card-subtitle">Isi identitas peserta dan masukkan token untuk membuka paket soal kelasmu</p>
 
-              <h2 class="form-card-title">Pilih Paket Tryout</h2>
-              <p class="form-card-subtitle">Klik salah satu paket ujian yang tersedia di bawah ini</p>
-
-              <div id="packetsCardList" class="student-packets-list">
-                <div class="muted-text" style="text-align:center; padding:18px;">Memuat daftar paket ujian...</div>
-              </div>
-            </div>
-
-            <!-- LANGKAH 2: FORM BIODATA & TOKEN (MUNCUL SETELAH PAKET DIPILIH) -->
-            <div id="studentBiodataStep" class="hidden">
-              <div class="selected-packet-topbar">
-                <button type="button" class="btn-back-packet" onclick="backToPacketSelection()">
-                  <i data-lucide="arrow-left"></i> Ganti Paket
-                </button>
-                <span class="selected-packet-pill" id="selectedPacketBadge">Paket Terpilih</span>
-              </div>
-
-              <h2 class="form-card-title" id="selectedPacketHeading">Masuk Ruang Ujian</h2>
-              <p class="form-card-subtitle" id="selectedPacketSubheading">Lengkapi biodata peserta dan masukkan token ujian</p>
-
-              <form id="directExamLoginForm" onsubmit="handleDirectExamLogin(event)">
+              <form id="directExamLoginForm" onsubmit="handleTokenRoutingLogin(event)">
                 <div class="form-group">
                   <label for="stuName">Nama Lengkap Siswa</label>
-                  <input type="text" id="stuName" placeholder="Contoh: Budi Santoso" required autocomplete="off" />
+                  <input type="text" id="stuName" placeholder="Muhammad Al Durro" required autocomplete="off" />
                 </div>
 
                 <div class="form-row">
                   <div class="form-group">
                     <label for="stuSchool">Asal Sekolah</label>
-                    <input type="text" id="stuSchool" placeholder="SDN 1 / SMPN 2" required autocomplete="off" />
+                    <input type="text" id="stuSchool" placeholder="SD 01 / SMP 01" required autocomplete="off" />
                   </div>
                   <div class="form-group">
-                    <label for="stuClass">Kelas / No. Peserta</label>
-                    <input type="text" id="stuClass" placeholder="6A / 01-024" required autocomplete="off" />
+                    <label for="stuClassDetail">Kelas / No. Peserta</label>
+                    <input type="text" id="stuClassDetail" placeholder="9 / 000001" required autocomplete="off" />
                   </div>
                 </div>
 
@@ -113,20 +92,39 @@
                   <label for="stuToken">Token Ujian (Dari Pengawas)</label>
                   <input
                     type="text"
-                    id="stuToken"
+                    id="stuToken" 
                     class="token-input-box"
-                    placeholder="KETIK TOKEN"
+                    placeholder="KETIK TOKEN KELAS"
                     required
                     autocomplete="off"
                     style="text-transform:uppercase;"
                   />
-                  <small id="tokenErrorMsg" class="error-text hidden">Token ujian tidak sesuai. Periksa kembali dari pengawas.</small>
+                  <small id="tokenErrorMsg" class="error-text hidden">Token ujian tidak ditemukan. Periksa kembali dari pengawas.</small>
                 </div>
 
-                <button type="submit" id="btnStartExamSubmit" class="btn-primary full-width btn-lg btn-submit-gradient">
-                  Mulai Mengerjakan
+                <button type="submit" id="btnVerifyTokenSubmit" class="btn-primary full-width btn-lg btn-submit-gradient">
+                  Masuk
                 </button>
               </form>
+            </div>
+
+            <!-- LANGKAH 2: KONFIRMASI PAKET SESUAI KELAS DARI TOKEN -->
+            <div id="studentConfirmPacketStep" class="hidden">
+              <div class="selected-packet-topbar">
+                <button type="button" class="btn-back-packet" onclick="backToIdentityStep()">
+                  <i data-lucide="arrow-left"></i> Kembali
+                </button>
+                <span class="selected-packet-pill" id="detectedClassBadge">Kelas 6 SD</span>
+              </div>
+
+              <h2 class="form-card-title">Pilih Paket Soal</h2>
+              <p class="form-card-subtitle" id="confirmStudentIdentityLine">Peserta: Budi Santoso • SD 01</p>
+
+              <div id="matchedPacketCardContainer" class="class-packets-preview"></div>
+
+              <button type="button" id="btnLaunchDetectedExam" class="btn-primary full-width btn-lg btn-submit-gradient" onclick="launchConfirmedExam()">
+                Mulai Mengerjakan Sekarang
+              </button>
             </div>
           </div>
 
@@ -137,7 +135,7 @@
             </div>
 
             <h2 class="form-card-title">Portal Admin</h2>
-            <p class="form-card-subtitle">Masukkan 6 digit PIN untuk menyusun soal & rekap nilai</p>
+            <p class="form-card-subtitle">Masukkan 6 digit PIN untuk menyusun soal, jadwal, monitoring & rekap nilai</p>
 
             <form onsubmit="submitAdminAuth(event)" style="margin-top: 18px;">
               <div class="form-group">
@@ -181,8 +179,11 @@
       </div>
     </header>
 
+    <!-- Navigasi Multi-Section Mata Pelajaran -->
+    <div id="examSectionsBar" class="exam-sections-bar hidden"></div>
+
     <div class="exam-toolbar">
-      <span class="exam-mode-label">Lembar Ujian CBT</span>
+      <span class="exam-mode-label" id="activeSectionLabel">Lembar Ujian CBT</span>
       <span class="progress-pill" id="answeredCountBadge">0 / 0 Terjawab</span>
     </div>
 
@@ -195,7 +196,13 @@
     <section id="cbtViewArea" class="exam-body">
       <div class="card question-card">
         <div class="q-header-row">
-          <span class="q-number-badge" id="cbtQuestionNum">Soal No. 1</span>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="q-number-badge" id="cbtQuestionNum">Soal No. 1</span>
+            <span class="q-subject-badge hidden" id="cbtQuestionSubject">Matematika</span>
+            <span class="q-hots-badge hidden" id="cbtQuestionHots">
+              <i data-lucide="flame"></i> HOTS
+            </span>
+          </div>
           <span class="q-type-badge" id="cbtQuestionType">Pilihan Ganda</span>
         </div>
 
@@ -232,6 +239,7 @@
             <span><i class="dot answered"></i> Dijawab</span>
             <span><i class="dot doubt"></i> Ragu</span>
             <span><i class="dot empty"></i> Kosong</span>
+            <span><i class="dot hots"></i> HOTS</span>
           </div>
         </div>
         <div id="questionNumberGrid" class="number-grid"></div>
@@ -259,6 +267,45 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL SCREEN LOCK ANTI-CURANG (DUAL UNLOCK) ==================== -->
+  <div id="screenLockModal" class="screen-lock-overlay hidden">
+    <div class="screen-lock-card">
+      <div class="lock-pulse-icon">
+        <i data-lucide="shield-alert"></i>
+      </div>
+      <span class="lock-pill-tag">SISTEM KEAMANAN UJIAN AKTIF</span>
+      <h2>Layar Ujian Terkunci!</h2>
+      <p class="lock-desc" id="lockReasonText">
+        Kamu terdeteksi meninggalkan layar ujian atau membuka aplikasi/tab lain. Sesi ujian dibekukan sementara dan otomatis dilaporkan ke pengawas.
+      </p>
+
+      <div class="lock-meta-box">
+        <div><span>Peserta:</span> <strong id="lockStudentLabel">-</strong></div>
+        <div><span>Pelanggaran Ke:</span> <strong id="lockCountLabel" style="color:#dc2626;">1x</strong></div>
+        <div><span>Status Cloud:</span> <strong id="lockRemoteStatus">Menunggu izin pengawas...</strong></div>
+      </div>
+
+      <form onsubmit="attemptPinUnlock(event)" class="lock-unlock-form">
+        <label for="supervisorUnlockPin">Buka Kunci di Tempat (PIN Pengawas / Admin)</label>
+        <div class="lock-pin-row">
+          <input
+            type="password"
+            id="supervisorUnlockPin"
+            maxlength="6"
+            placeholder="••••••"
+            autocomplete="off"
+          />
+          <button type="submit" class="btn-primary">Buka Kunci</button>
+        </div>
+        <small id="unlockPinError" class="error-text hidden">PIN Pengawas salah!</small>
+      </form>
+
+      <button type="button" class="btn-outline full-width" style="margin-top:10px;" onclick="checkRemoteUnlockManual()">
+        <i data-lucide="refresh-cw"></i> Cek Izin Buka Kunci Jarak Jauh dari Admin
+      </button>
+    </div>
+  </div>
+
   <!-- ==================== 3. LAYAR HASIL & SKOR OTOMATIS ==================== -->
   <section id="resultScreen" class="screen hidden">
     <div class="container result-container">
@@ -271,14 +318,14 @@
         <p id="resStudentMeta" class="muted-text" style="margin-bottom:16px;">Sekolah • Kelas</p>
 
         <div class="score-circle-box" style="margin-bottom:0;">
-          <span class="score-label">SKOR AKHIR</span>
+          <span class="score-label">SKOR AKHIR (RATA-RATA / TOTAL)</span>
           <div class="score-big" id="resTotalScore">0</div>
           <span class="score-sub" id="resMaxScore">dari 100 poin</span>
         </div>
       </div>
 
       <div class="card">
-        <h3>Ringkasan Pengerjaan</h3>
+        <h3>Ringkasan & Statistik Pengerjaan</h3>
         <div class="res-stats-row">
           <div>
             <strong id="resAnswered">0</strong>
@@ -289,10 +336,14 @@
             <span>Benar</span>
           </div>
           <div>
-            <strong id="resWrong">0</strong>
-            <span>Salah / Kosong</span>
+            <strong id="resDurationUsed">00:00</strong>
+            <span>Waktu Kerja</span>
           </div>
         </div>
+
+        <!-- Rincian Nilai Per Mata Pelajaran (Skala 100) & Capaian HOTS -->
+        <div id="resSectionBreakdown" class="res-breakdown-box hidden"></div>
+
         <button type="button" id="btnRetrySync" class="btn-outline full-width hidden" style="margin-top:12px;" onclick="retrySendToGoogleSheets()">
           <i data-lucide="refresh-cw"></i> Kirim Ulang ke Google Sheets
         </button>
@@ -322,31 +373,38 @@
           </div>
 
           <nav class="admin-nav-menu" aria-label="Menu Admin">
-            <!-- MENU 1 (DEFAULT AKTIF): DASHBOARD -> REKAPITULASI NILAI & EKSPOR -->
             <button type="button" class="admin-nav-item active" data-tab="recap" onclick="switchAdminTab('recap')">
               <i data-lucide="layout-dashboard"></i>
               <span>Dashboard</span>
             </button>
-            <!-- MENU 2: RINGKASAN PAKET & REVISI JSON -->
-            <button type="button" class="admin-nav-item" data-tab="dashboard" onclick="switchAdminTab('dashboard')">
-              <i data-lucide="folder-kanban"></i>
-              <span>Ringkasan Paket</span>
-            </button>
-            <!-- MENU 3: PENGATURAN PAKET -->
-            <button type="button" class="admin-nav-item" data-tab="settings" onclick="switchAdminTab('settings')">
-              <i data-lucide="sliders-horizontal"></i>
-              <span>Pengaturan Paket</span>
-            </button>
-            <!-- MENU 4: DAFTAR BUTIR SOAL -->
-            <button type="button" class="admin-nav-item" data-tab="questions" onclick="switchAdminTab('questions')">
-              <i data-lucide="file-question"></i>
-              <span>Daftar Butir Soal</span>
-              <span class="nav-count-badge" id="sideQCountBadge">0</span>
-            </button>
-            <!-- MENU 5: SIMPAN & KIRIM -->
-            <button type="button" class="admin-nav-item" data-tab="publish" onclick="switchAdminTab('publish')">
-              <i data-lucide="cloud-upload"></i>
-              <span>Simpan & Kirim</span>
+
+            <!-- Folder / Menu Induk: Soal -->
+            <div class="admin-nav-group" id="adminSoalFolderGroup">
+              <button type="button" class="admin-nav-item admin-folder-trigger" id="btnToggleSoalFolder" onclick="toggleAdminSoalFolder()">
+                <i data-lucide="folder-plus"></i>
+                <span>Soal</span>
+                <i data-lucide="chevron-down" class="folder-chevron"></i>
+              </button>
+
+              <!-- Submenu Terurut (1, 2, 3) -->
+              <div id="adminSoalSubmenu" class="admin-submenu hidden">
+                <button type="button" class="admin-nav-item admin-sub-item" data-tab="settings" onclick="switchAdminTab('settings')">
+                  <span>1. Setting Paket Soal</span>
+                </button>
+                <button type="button" class="admin-nav-item admin-sub-item" data-tab="questions" onclick="switchAdminTab('questions')">
+                  <span>2. Input Soal &amp; Jawaban</span>
+                  <span class="nav-count-badge" id="sideQCountBadge">0</span>
+                </button>
+                <button type="button" class="admin-nav-item admin-sub-item" data-tab="publish" onclick="switchAdminTab('publish')">
+                  <span>3. Publikasi ke WEB</span>
+                </button>
+              </div>
+            </div>
+
+            <button type="button" class="admin-nav-item" data-tab="monitoring" onclick="switchAdminTab('monitoring')">
+              <i data-lucide="monitor-check"></i>
+              <span>Monitoring &amp; Unlock</span>
+              <span class="nav-count-badge" id="sideLockedCountBadge" style="background:#fee2e2; color:#b91c1c;">0</span>
             </button>
           </nav>
 
@@ -360,14 +418,13 @@
         <!-- KOLOM KANAN: TUMPUKAN KARTU KERJA ADMIN -->
         <div class="admin-right-stack">
 
-          <!-- CARD KANAN UTAMA: AREA KONTEN MENU AKTIF -->
-          <div class="split-card admin-workspace-card">
-
-            <!-- TAB 1 (DEFAULT TAMPIL PERTAMA): REKAPITULASI NILAI & EKSPOR EXCEL -->
-            <div id="adminTab-recap" class="admin-tab-pane">
+          <!-- TAB 1: DASHBOARD & NILAI (REKAPITULASI + PAKET TERPUBLIKASI) -->
+          <div id="adminTab-recap" class="admin-tab-pane">
+            <!-- Box 1: Rekapitulasi Nilai & Ekspor Excel -->
+            <div class="split-card admin-workspace-card">
               <div class="admin-pane-header">
                 <div>
-                  <h3>Rekapitulasi Nilai & Ekspor Excel</h3>
+                  <h3>Rekapitulasi Nilai &amp; Ekspor Excel</h3>
                   <p class="muted-text">Tarik data hasil ujian dari Google Sheets, filter berdasarkan paket/kelas/sekolah, lalu unduh Excel.</p>
                 </div>
                 <div class="admin-add-btns">
@@ -392,9 +449,9 @@
                 </select>
                 <select id="sortRecapBy" onchange="applyRecapFilters()">
                   <option value="newest">Urutkan: Terbaru</option>
-                  <option value="score_desc">Skor Tertinggi</option>
+                  <option value="score_desc">Peringkat (Skor + HOTS + Waktu)</option>
                   <option value="name_asc">Nama Siswa (A–Z)</option>
-                  <option value="class_asc">Kelas & Nama</option>
+                  <option value="class_asc">Kelas &amp; Nama</option>
                 </select>
               </div>
 
@@ -415,12 +472,14 @@
                       <th>Kelas</th>
                       <th>Skor</th>
                       <th>Benar</th>
-                      <th>Keluar Tab</th>
+                      <th>HOTS</th>
+                      <th>Durasi</th>
+                      <th>Pelanggaran</th>
                     </tr>
                   </thead>
                   <tbody id="recapTableBody">
                     <tr>
-                      <td colspan="9" style="text-align:center; padding:24px; color:var(--text-muted);">
+                      <td colspan="11" style="text-align:center; padding:24px; color:var(--text-muted);">
                         Klik tombol <strong>Tarik Data Nilai</strong> untuk memuat data terbaru dari Google Sheets.
                       </td>
                     </tr>
@@ -429,166 +488,223 @@
               </div>
             </div>
 
-            <!-- TAB 2: RINGKASAN PAKET PEMBUAT SOAL -->
-            <div id="adminTab-dashboard" class="admin-tab-pane hidden">
-              <div class="admin-pane-header">
+            <!-- Box 2: Paket Ujian Terpublikasi (Token & Kelas Aktif) -->
+            <div id="adminActivePacketsCard" class="split-card admin-workspace-card admin-packets-standalone-card" style="margin-top: 20px;">
+              <div class="admin-pane-header" style="margin-bottom: 12px;">
                 <div>
-                  <h3>Ringkasan Pembuat Soal</h3>
-                  <p class="muted-text">Pantau ringkasan paket yang sedang disusun atau muat paket lama untuk direvisi.</p>
+                  <h3>Paket Ujian Terpublikasi (Token &amp; Kelas Aktif)</h3>
+                  <p class="muted-text">Daftar token &amp; paket yang aktif dipantau sistem:</p>
                 </div>
-                <button type="button" class="btn-primary-sm" onclick="switchAdminTab('questions')">
-                  Mulai Susun Soal →
+                <button type="button" class="btn-outline-sm" onclick="loadAllAvailablePackets()">
+                  <i data-lucide="refresh-cw"></i> Muat Ulang
                 </button>
               </div>
-
-              <div class="admin-stats-grid">
-                <div class="admin-stat-box">
-                  <span class="stat-label">Paket Terpasang</span>
-                  <strong class="stat-value" id="dashInstalledCount">0</strong>
-                  <small class="muted-text">di manifest.json</small>
-                </div>
-                <div class="admin-stat-box">
-                  <span class="stat-label">Butir Soal Draf</span>
-                  <strong class="stat-value" id="dashDraftQCount">0</strong>
-                  <small class="muted-text">sedang diedit</small>
-                </div>
-                <div class="admin-stat-box">
-                  <span class="stat-label">Token Aktif Draf</span>
-                  <strong class="stat-value" id="dashDraftToken">TRYOUT26</strong>
-                  <small class="muted-text" id="dashDraftDuration">60 Menit</small>
-                </div>
-              </div>
-
-              <div class="admin-sub-box" style="margin-bottom:0;">
-                <div class="admin-import-row">
-                  <div>
-                    <h4>Revisi Paket Soal Lama (.JSON)</h4>
-                    <p class="muted-text">Impor file <code>.json</code> yang sudah pernah dibuat untuk mengedit soal atau kunci jawaban.</p>
-                  </div>
-                  <label class="btn-outline-sm" style="cursor:pointer;">
-                    <i data-lucide="upload"></i> Muat File .JSON
-                    <input type="file" accept=".json" style="display:none;" onchange="importPacketJson(event)" />
-                  </label>
-                </div>
+              <div id="dashActivePacketsList" class="dash-packets-list">
+                <p class="muted-text">Memuat daftar paket...</p>
               </div>
             </div>
-
-            <!-- TAB 3: PENGATURAN PAKET TRYOUT -->
-            <div id="adminTab-settings" class="admin-tab-pane hidden">
-              <div class="admin-pane-header">
-                <div>
-                  <h3>Pengaturan Paket Tryout</h3>
-                  <p class="muted-text">Atur identitas paket, durasi pengerjaan, jumlah opsi, dan token masuk siswa.</p>
-                </div>
-              </div>
-
-              <div class="form-row">
-                <div class="form-group">
-                  <label>Judul Paket Tryout</label>
-                  <input type="text" id="admTitle" placeholder="Contoh: Tryout SD Kelas 6 - Paket A" oninput="updateAdminDashboardStats()" />
-                </div>
-                <div class="form-group">
-                  <label>Jenjang / Keterangan</label>
-                  <input type="text" id="admSubtitle" placeholder="Matematika & IPA • 40 Soal" />
-                </div>
-              </div>
-
-              <div class="form-row-3">
-                <div class="form-group">
-                  <label>Durasi Ujian (Menit)</label>
-                  <input type="number" id="admDuration" value="60" min="5" max="240" oninput="updateAdminDashboardStats()" />
-                </div>
-                <div class="form-group">
-                  <label>Jumlah Opsi Jawaban</label>
-                  <select id="admOptionCount" onchange="renderAdminQuestions()">
-                    <option value="3">3 Opsi (A – C)</option>
-                    <option value="4" selected>4 Opsi (A – D)</option>
-                    <option value="5">5 Opsi (A – E)</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label>Token Masuk Ujian</label>
-                  <div class="token-gen-row">
-                    <input type="text" id="admToken" value="TRYOUT26" maxlength="12" style="text-transform:uppercase;" oninput="updateAdminDashboardStats()" />
-                    <button type="button" class="btn-secondary-sm" onclick="generateRandomToken()" title="Acak Token">Acak</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="form-group">
-                <label>Aturan Skor Soal Kompleks (MCMA & Pilihan Kategori)</label>
-                <select id="admMcmaRule">
-                  <option value="all_or_nothing">Benar Sempurna (Wajib benar semua baru dapat poin)</option>
-                  <option value="partial">Poin Parsial (Proporsional sesuai jumlah pilihan/pernyataan benar)</option>
-                </select>
-              </div>
-
-              <div style="display:flex; justify-content:flex-end; margin-top:16px;">
-                <button type="button" class="btn-primary" onclick="switchAdminTab('questions')">
-                  Lanjut ke Daftar Soal <i data-lucide="chevron-right"></i>
-                </button>
-              </div>
-            </div>
-
-            <!-- TAB 4: EDITOR DAFTAR BUTIR SOAL -->
-            <div id="adminTab-questions" class="admin-tab-pane hidden">
-              <div class="admin-pane-header">
-                <div>
-                  <h3>Daftar Butir Soal (<span id="admTotalQCount">0</span> Soal)</h3>
-                  <p class="muted-text">Mendukung Pilihan Ganda, MCMA, dan Pilihan Kategori (Tabel Benar/Salah).</p>
-                </div>
-                <div class="admin-add-btns">
-                  <button type="button" class="btn-outline-sm" onclick="addBulkQuestions(5)">+ 5 Nomor</button>
-                  <button type="button" class="btn-primary-sm" onclick="addSingleQuestion()">+ Tambah 1 Soal</button>
-                </div>
-              </div>
-
-              <div id="adminQuestionsContainer" class="admin-q-list"></div>
-
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; gap:10px; flex-wrap:wrap;">
-                <button type="button" class="btn-outline-sm" onclick="addSingleQuestion()">+ Tambah Nomor Berikutnya</button>
-                <button type="button" class="btn-primary" onclick="switchAdminTab('publish')">
-                  Selesai & Simpan Paket <i data-lucide="chevron-right"></i>
-                </button>
-              </div>
-            </div>
-
-            <!-- TAB 5: SIMPAN & PUBLIKASI PAKET -->
-            <div id="adminTab-publish" class="admin-tab-pane hidden">
-              <div class="admin-pane-header">
-                <div>
-                  <h3>Simpan & Kirim Paket Soal</h3>
-                  <p class="muted-text">Periksa ringkasan paket sebelum mengirim ke Google Drive pusat atau mengunduh cadangan.</p>
-                </div>
-              </div>
-
-              <div class="admin-sub-box">
-                <h4 id="pubPreviewTitle" style="color:var(--primary); margin-bottom:4px;">Paket Tryout LBB</h4>
-                <p class="muted-text" id="pubPreviewMeta">5 Soal • Durasi 60 Menit • Token: TRYOUT26</p>
-              </div>
-
-              <div style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
-                <button type="button" id="btnSendPacketCloud" class="btn-primary full-width btn-lg" onclick="sendPacketToAdminDrive()">
-                  <i data-lucide="cloud-upload"></i> Kirim Paket Soal ke Admin (Otomatis)
-                </button>
-                <button type="button" id="btnDownloadPacketLocal" class="btn-outline full-width" onclick="exportPacketJson()">
-                  <i data-lucide="download"></i> Download Cadangan (.JSON)
-                </button>
-              </div>
-            </div>
-
           </div>
 
-          <!-- CARD KANAN BAWAH (TERPISAH): PAKET UJIAN AKTIF DI HALAMAN SISWA -->
-          <div id="adminActivePacketsCard" class="split-card admin-workspace-card admin-packets-standalone-card">
-            <div class="admin-pane-header" style="margin-bottom: 12px;">
+          <!-- TAB 2: PENGATURAN KELAS (5 SD – 12 SMA), TOKEN UNIK, JADWAL & MAPEL -->
+          <div id="adminTab-settings" class="admin-tab-pane split-card admin-workspace-card hidden">
+            <div class="admin-pane-header">
               <div>
-                <h3>Paket Ujian Aktif di Halaman Siswa</h3>
-                <p class="muted-text">Daftar paket yang terbaca dari <code>paket/manifest.json</code>:</p>
+                <h3>Pengaturan Kelas, Token, Jadwal &amp; Mapel</h3>
+                <p class="muted-text">Setiap paket memiliki Token khusus yang otomatis mengelompokkan siswa ke kelas yang sesuai.</p>
+              </div>
+              <label class="btn-outline-sm" style="cursor:pointer;">
+                <i data-lucide="upload"></i> Revisi File .JSON
+                <input type="file" accept=".json" style="display:none;" onchange="importPacketJson(event)" />
+              </label>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>Judul Paket Tryout</label>
+                <input type="text" id="admTitle" placeholder="Tryout TKA SD - Paket 1" oninput="updateAdminDashboardStats()" />
+              </div>
+              <div class="form-group">
+                <label>Target Kelas Peserta (5 SD – 12 SMA)</label>
+                <select id="admTargetClass" onchange="updateAdminDashboardStats()">
+                  <optgroup label="Sekolah Dasar (SD)">
+                    <option value="5 SD">Kelas 5 SD</option>
+                    <option value="6 SD" selected>Kelas 6 SD</option>
+                  </optgroup>
+                  <optgroup label="Sekolah Menengah Pertama (SMP)">
+                    <option value="7 SMP">Kelas 7 SMP</option>
+                    <option value="8 SMP">Kelas 8 SMP</option>
+                    <option value="9 SMP">Kelas 9 SMP</option>
+                  </optgroup>
+                  <optgroup label="Sekolah Menengah Atas (SMA)">
+                    <option value="10 SMA">Kelas 10 SMA</option>
+                    <option value="11 SMA">Kelas 11 SMA</option>
+                    <option value="12 SMA">Kelas 12 SMA</option>
+                  </optgroup>
+                </select>
               </div>
             </div>
-            <div id="dashActivePacketsList" class="dash-packets-list">
-              <p class="muted-text">Memuat daftar paket...</p>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>Waktu Mulai Ujian (WIB)</label>
+                <input type="datetime-local" id="admStartTime" />
+              </div>
+              <div class="form-group">
+                <label>Waktu Selesai / Tutup Ujian (WIB)</label>
+                <input type="datetime-local" id="admEndTime" />
+              </div>
+            </div>
+
+            <div class="form-row-3">
+              <div class="form-group">
+                <label>Durasi Ujian (Menit)</label>
+                <input type="number" id="admDuration" value="60" min="5" max="240" oninput="updateAdminDashboardStats()" />
+              </div>
+              <div class="form-group">
+                <label>Jumlah Opsi Jawaban</label>
+                <select id="admOptionCount" onchange="renderAdminQuestions()">
+                  <option value="3">3 Opsi (A – C)</option>
+                  <option value="4" selected>4 Opsi (A – D)</option>
+                  <option value="5">5 Opsi (A – E)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Token Kelas (Penentu Paket)</label>
+                <div class="token-gen-row">
+                  <input type="text" id="admToken" value="TRYOUT6A" maxlength="12" style="text-transform:uppercase;" oninput="updateAdminDashboardStats()" />
+                  <button type="button" class="btn-secondary-sm" onclick="generateRandomToken()">Acak</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pengaturan Section Mata Pelajaran -->
+            <div class="admin-sub-box" style="margin-top:8px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+                <div>
+                  <h4 style="font-size:0.9rem;">Section Mata Pelajaran dalam Paket Ini</h4>
+                  <p class="muted-text" style="font-size:0.78rem;">Setiap butir soal akan dikelompokkan berdasarkan mata pelajaran berikut.</p>
+                </div>
+                <button type="button" class="btn-outline-sm" onclick="addAdminSubjectSection()">+ Tambah Mapel</button>
+              </div>
+              <div id="adminSubjectsList" class="admin-subjects-chips"></div>
+            </div>
+
+            <div class="form-group">
+              <label>Aturan Skor Soal Kompleks (MCMA &amp; Pilihan Kategori)</label>
+              <select id="admMcmaRule">
+                <option value="all_or_nothing">Benar Sempurna (Wajib benar semua baru dapat poin)</option>
+                <option value="partial">Poin Parsial (Proporsional sesuai jumlah pilihan/pernyataan benar)</option>
+              </select>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; margin-top:16px;">
+              <button type="button" class="btn-primary" onclick="switchAdminTab('questions')">
+                Lanjut ke Daftar Soal <i data-lucide="chevron-right"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- TAB 3: EDITOR DAFTAR BUTIR SOAL + PENANDA HOTS & MAPEL -->
+          <div id="adminTab-questions" class="admin-tab-pane split-card admin-workspace-card hidden">
+            <div class="admin-pane-header">
+              <div>
+                <h3>Daftar Butir Soal (<span id="admTotalQCount">0</span> Soal)</h3>
+                <p class="muted-text">Tentukan Section Mapel, klik tombol <strong>Soal HOTS</strong> bila soal penalaran tingkat tinggi, dan isi kunci jawaban.</p>
+              </div>
+              <div class="admin-add-btns">
+                <button type="button" class="btn-outline-sm" onclick="addBulkQuestions(5)">+ 5 Nomor</button>
+                <button type="button" class="btn-primary-sm" onclick="addSingleQuestion()">+ Tambah 1 Soal</button>
+              </div>
+            </div>
+
+            <div id="adminQuestionsContainer" class="admin-q-list"></div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; gap:10px; flex-wrap:wrap;">
+              <button type="button" class="btn-outline-sm" onclick="addSingleQuestion()">+ Tambah Nomor Berikutnya</button>
+              <button type="button" class="btn-primary" onclick="switchAdminTab('publish')">
+                Selesai &amp; Publikasikan <i data-lucide="chevron-right"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- TAB 4: MONITORING PESERTA & BUKA KUNCI JARAK JAUH -->
+          <div id="adminTab-monitoring" class="admin-tab-pane split-card admin-workspace-card hidden">
+            <div class="admin-pane-header">
+              <div>
+                <h3>Monitoring Ujian &amp; Buka Kunci Jarak Jauh</h3>
+                <p class="muted-text">Siswa yang keluar tab/layar otomatis terkunci dan tercatat di sini. Klik <strong>Buka Kunci</strong> untuk mengizinkan mereka lanjut ujian.</p>
+              </div>
+              <button type="button" id="btnRefreshLocks" class="btn-primary-sm" onclick="fetchLockedStudents()">
+                <i data-lucide="refresh-cw"></i> Segarkan Status
+              </button>
+            </div>
+
+            <!-- BOX BARU: PENGINGAT & BUAT KODE UNLOCK PENGAWAS SENDIRI -->
+            <div class="proctor-pin-manager-box">
+              <div class="proctor-pin-reminder">
+                <span class="pin-reminder-label">Kode Buka Kunci Aktif (Reminder):</span>
+                <strong id="activeProctorPinDisplay" class="pin-reminder-value">112233</strong>
+              </div>
+
+              <form class="proctor-pin-form" onsubmit="saveCustomProctorPin(event)">
+                <input
+                  type="text"
+                  id="customProctorPinInput"
+                  maxlength="10"
+                  placeholder="Buat kode baru..."
+                  autocomplete="off"
+                />
+                <button type="button" class="btn-outline-sm" onclick="generateRandomProctorPin()">Acak</button>
+                <button type="submit" id="btnSaveProctorPin" class="btn-primary-sm">Simpan Kode</button>
+              </form>
+            </div>
+
+            <div class="recap-table-wrap">
+              <table class="recap-table">
+                <thead>
+                  <tr>
+                    <th>Waktu Terkunci</th>
+                    <th>Nama Siswa</th>
+                    <th>Kelas / Sekolah</th>
+                    <th>Paket Ujian</th>
+                    <th>Pelanggaran</th>
+                    <th>Status</th>
+                    <th>Aksi Pengawas</th>
+                  </tr>
+                </thead>
+                <tbody id="lockedStudentsTableBody">
+                  <tr>
+                    <td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">
+                      Klik <strong>Segarkan Status</strong> untuk memeriksa siswa yang terkunci.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB 5: PUBLIKASI LANGSUNG KE WEB CBT (CLOUD SYNC) -->
+          <div id="adminTab-publish" class="admin-tab-pane split-card admin-workspace-card hidden">
+            <div class="admin-pane-header">
+              <div>
+                <h3>Publikasi Paket Langsung ke Web CBT</h3>
+                <p class="muted-text">Siswa yang memasukkan token paket ini akan otomatis diarahkan ke kelas &amp; soal ini sesuai jadwal.</p>
+              </div>
+            </div>
+
+            <div class="admin-sub-box">
+              <h4 id="pubPreviewTitle" style="color:var(--primary); margin-bottom:4px;">Paket Tryout LBB</h4>
+              <p class="muted-text" id="pubPreviewMeta">Kelas 6 SD • 5 Soal • Durasi 60 Menit • Token: TRYOUT6A</p>
+              <p class="muted-text" id="pubPreviewSchedule" style="margin-top:4px; font-weight:600;"></p>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
+              <button type="button" id="btnPublishDirectWeb" class="btn-primary full-width btn-lg" onclick="publishPacketDirectlyToWeb()">
+                <i data-lucide="rocket"></i> Upload Soal & Publikasikan ke Web CBT
+              </button>
+              <button type="button" id="btnDownloadPacketLocal" class="btn-outline full-width" onclick="exportPacketJson()">
+                <i data-lucide="download"></i> Download Soal (.JSON)
+              </button>
             </div>
           </div>
 
@@ -600,6 +716,6 @@
   <!-- Iframe Tersembunyi untuk Pengiriman Form Paket Soal ke Google Apps Script -->
   <iframe name="hiddenFrame" style="display:none;width:0;height:0;border:0;"></iframe>
 
-  <script src="js/app.js?v=14"></script>
+  <script src="js/app.js?v=19"></script>
 </body>
 </html>
