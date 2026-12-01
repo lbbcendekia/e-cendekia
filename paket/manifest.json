@@ -1,30 +1,153 @@
-[
-  {
-    "title": "Paket Tryout LBB 2",
-    "subtitle": "Matematika & IPA • Pilihan Ganda, MCMA & Kategori",
-    "questionCount": 15,
-    "duration": 60,
-    "file": "paket-tryout-lbb_2.json"
-  },
-  {
-    "title": "Paket Tryout LBB 2",
-    "subtitle": "Matematika & IPA • Pilihan Ganda, MCMA & Kategori",
-    "questionCount": 15,
-    "duration": 60,
-    "file": "paket-tryout-lbb_2.json"
-  },
-  {
-    "title": "Paket Tryout LBB 2",
-    "subtitle": "Matematika & IPA • Pilihan Ganda, MCMA & Kategori",
-    "questionCount": 15,
-    "duration": 60,
-    "file": "paket-tryout-lbb_2.json"
-  },
-  {
-    "title": "Paket Tryout LBB 2",
-    "subtitle": "Matematika & IPA • Pilihan Ganda, MCMA & Kategori",
-    "questionCount": 15,
-    "duration": 60,
-    "file": "paket-tryout-lbb_2.json"
-  }
-]
+{
+  "version": "2.0",
+  "classes": [
+    {
+      "id": "sd-5",
+      "label": "SD Kelas 5",
+      "token": "SD5LBB",
+      "defaultSubjects": ["Matematika", "IPAS", "Bahasa Indonesia"]
+    },
+    {
+      "id": "sd-6",
+      "label": "SD Kelas 6",
+      "token": "SD6LBB",
+      "defaultSubjects": ["Matematika", "IPAS", "Bahasa Indonesia"]
+    },
+    {
+      "id": "smp-7",
+      "label": "SMP Kelas 7",
+      "token": "SMP7LBB",
+      "defaultSubjects": ["Matematika", "IPAS", "Bahasa Indonesia", "Bahasa Inggris"]
+    },
+    {
+      "id": "smp-8",
+      "label": "SMP Kelas 8",
+      "token": "SMP8LBB",
+      "defaultSubjects": ["Matematika", "IPAS", "Bahasa Indonesia", "Bahasa Inggris"]
+    },
+    {
+      "id": "smp-9",
+      "label": "SMP Kelas 9",
+      "token": "SMP9LBB",
+      "defaultSubjects": ["Matematika", "IPAS", "Bahasa Indonesia", "Bahasa Inggris"]
+    },
+    {
+      "id": "sma-10",
+      "label": "SMA Kelas 10",
+      "token": "SMA10LBB",
+      "defaultSubjects": ["Mapel Pilihan 1", "Mapel Pilihan 2"]
+    },
+    {
+      "id": "sma-11",
+      "label": "SMA Kelas 11",
+      "token": "SMA11LBB",
+      "defaultSubjects": ["Mapel Pilihan 1", "Mapel Pilihan 2", "Mapel Pilihan 3", "Mapel Pilihan 4"]
+    },
+    {
+      "id": "umum",
+      "label": "Tryout Akbar / Umum",
+      "token": "UMUMLBB",
+      "defaultSubjects": ["Campuran"]
+    }
+  ],
+  "packets": [
+    {
+      "id": "to-sd6-internal-1",
+      "classId": "sd-6",
+      "title": "Tryout Internal SD Kelas 6 — Paket 1",
+      "subtitle": "Matematika, IPAS & Bahasa Indonesia • 90 Soal",
+      "subjects": ["Matematika", "IPAS", "Bahasa Indonesia"],
+      "questionCount": 90,
+      "startTime": "2026-12-05T15:30:00+07:00",
+      "endTime": "2026-12-05T17:00:00+07:00",
+      "lockScreen": true,
+      "file": "paket/tryout-sd6-internal-1.json",
+      "driveFileId": "",
+      "active": true
+    },
+    {
+      "id": "to-smp9-internal-1",
+      "classId": "smp-9",
+      "title": "Tryout Internal SMP Kelas 9 — Paket 1",
+      "subtitle": "MTK, IPAS, B. Indonesia & B. Inggris • 60 Soal",
+      "subjects": ["Matematika", "IPAS", "Bahasa Indonesia", "Bahasa Inggris"],
+      "questionCount": 60,
+      "startTime": "2026-12-05T15:30:00+07:00",
+      "endTime": "2026-12-05T17:30:00+07:00",
+      "lockScreen": true,
+      "file": "paket/tryout-smp9-internal-1.json",
+      "driveFileId": "",
+      "active": true
+    },
+    {
+      "id": "legacy-contoh-sd",
+      "classId": "umum",
+      "title": "Tryout SD Kelas 6 — Simulasi",
+      "subtitle": "Matematika & IPA • 4 Opsi, MCMA & Kategori",
+      "subjects": ["Campuran"],
+      "questionCount": 3,
+      "startTime": "",
+      "endTime": "",
+      "lockScreen": false,
+      "file": "paket/contoh-tryout-sd.json",
+      "driveFileId": "",
+      "active": true
+    },
+    {
+      "id": "legacy-lbb-1",
+      "classId": "umum",
+      "title": "Paket Tryout LBB",
+      "subtitle": "Matematika & IPA • Pilihan Ganda, MCMA & Kategori",
+      "subjects": ["Campuran"],
+      "questionCount": 10,
+      "startTime": "",
+      "endTime": "",
+      "lockScreen": false,
+      "file": "paket/paket-tryout-lbb.json",
+      "driveFileId": "",
+      "active": true
+    },
+    {
+      "id": "legacy-lbb-2",
+      "classId": "umum",
+      "title": "Paket Tryout LBB 2",
+      "subtitle": "Matematika & IPA • Pilihan Ganda, MCMA & Kategori",
+      "subjects": ["Campuran"],
+      "questionCount": 15,
+      "startTime": "",
+      "endTime": "",
+      "lockScreen": false,
+      "file": "paket/paket-tryout-lbb_2.json",
+      "driveFileId": "",
+      "active": true
+    },
+    {
+      "id": "legacy-esluha",
+      "classId": "umum",
+      "title": "Tryout Esluha",
+      "subtitle": "Paket Tryout Umum",
+      "subjects": ["Campuran"],
+      "questionCount": 15,
+      "startTime": "",
+      "endTime": "",
+      "lockScreen": false,
+      "file": "paket/tryout-esluha.json",
+      "driveFileId": "",
+      "active": true
+    },
+    {
+      "id": "legacy-spark-9",
+      "classId": "umum",
+      "title": "Tryout Kelas 9 Spark",
+      "subtitle": "Paket Tryout Kelas 9",
+      "subjects": ["Campuran"],
+      "questionCount": 15,
+      "startTime": "",
+      "endTime": "",
+      "lockScreen": false,
+      "file": "paket/tryout-sd-kelas-9-spark.json",
+      "driveFileId": "",
+      "active": true
+    }
+  ]
+}

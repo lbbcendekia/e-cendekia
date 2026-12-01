@@ -1,0 +1,123 @@
+{
+  "id": "to-sd6-internal-1",
+  "classId": "sd-6",
+  "title": "Tryout Internal SD Kelas 6 — Paket 1",
+  "subtitle": "Matematika, IPAS & Bahasa Indonesia • 3 Mata Pelajaran",
+  "startTime": "2026-12-05T15:30:00+07:00",
+  "endTime": "2026-12-05T17:00:00+07:00",
+  "optionCount": 4,
+  "mcmaRule": "all_or_nothing",
+  "lockScreen": true,
+  "sections": [
+    {
+      "name": "Matematika",
+      "questionCount": 2
+    },
+    {
+      "name": "IPAS",
+      "questionCount": 2
+    },
+    {
+      "name": "Bahasa Indonesia",
+      "questionCount": 2
+    }
+  ],
+  "questions": [
+    {
+      "id": 1,
+      "subject": "Matematika",
+      "isHots": false,
+      "type": "single",
+      "text": "Hasil dari 1.250 + 750 - 400 adalah ...",
+      "image": "",
+      "options": [
+        "1.400",
+        "1.500",
+        "1.600",
+        "1.700"
+      ],
+      "answer": ["C"],
+      "points": 1
+    },
+    {
+      "id": 2,
+      "subject": "Matematika",
+      "isHots": true,
+      "type": "mcma",
+      "text": "[SOAL HOTS] Sebuah bak mandi berbentuk balok berukuran panjang 120 cm, lebar 80 cm, dan tinggi 60 cm terisi air 3/4 bagian. Pilihlah dua pernyataan yang benar berdasarkan kondisi tersebut!",
+      "image": "",
+      "options": [
+        "Volume total bak mandi adalah 576 liter",
+        "Volume air di dalam bak saat ini adalah 432 liter",
+        "Diperlukan tambahan 154 liter air agar bak penuh",
+        "Tinggi permukaan air saat ini adalah 40 cm"
+      ],
+      "answer": ["A", "B"],
+      "points": 1
+    },
+    {
+      "id": 3,
+      "subject": "IPAS",
+      "isHots": false,
+      "type": "single",
+      "text": "Perubahan wujud benda dari gas menjadi cair disebut ...",
+      "image": "",
+      "options": [
+        "Menguap",
+        "Mengembun",
+        "Menyublim",
+        "Mengkristal"
+      ],
+      "answer": ["B"],
+      "points": 1
+    },
+    {
+      "id": 4,
+      "subject": "IPAS",
+      "isHots": true,
+      "type": "category",
+      "text": "[SOAL HOTS] Tentukan Benar atau Salah pernyataan berikut mengenai rantai makanan di ekosistem sawah:",
+      "image": "",
+      "statements": [
+        "Jika populasi ular menurun drastis, populasi tikus akan meningkat dan hasil panen padi menurun.",
+        "Elang berperan sebagai konsumen tingkat I karena memakan ular secara langsung.",
+        "Padi bertindak sebagai produsen yang mengubah energi cahaya menjadi energi kimia."
+      ],
+      "labels": ["Benar", "Salah"],
+      "answer": ["Benar", "Salah", "Benar"],
+      "points": 1
+    },
+    {
+      "id": 5,
+      "subject": "Bahasa Indonesia",
+      "isHots": false,
+      "type": "single",
+      "text": "Sinonim dari kata 'akurat' dalam kalimat 'Data hasil pengamatan tersebut sangat akurat' adalah ...",
+      "image": "",
+      "options": [
+        "Cepat",
+        "Tepat",
+        "Ragu",
+        "Luas"
+      ],
+      "answer": ["B"],
+      "points": 1
+    },
+    {
+      "id": 6,
+      "subject": "Bahasa Indonesia",
+      "isHots": true,
+      "type": "single",
+      "text": "[SOAL HOTS] Bacalah kutipan berikut: 'Meskipun hujan deras mengguyur desa sejak subuh, Pak RT tetap berkeliling memastikan saluran air tidak tersumbat sampah.' Nilai moral utama yang dapat diteladani dari tokoh Pak RT adalah ...",
+      "image": "",
+      "options": [
+        "Kepatuhan terhadap aturan pemerintah",
+        "Tanggung jawab dan kepedulian terhadap lingkungan sekitar",
+        "Keberanian menghadapi cuaca ekstrem sendirian",
+        "Ketelitian dalam mencatat warga yang membuang sampah"
+      ],
+      "answer": ["B"],
+      "points": 1
+    }
+  ]
+}
