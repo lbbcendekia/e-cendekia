@@ -1,23 +1,86 @@
 // ==================== KONFIGURASI UTAMA ====================
 const DEFAULT_GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwMXLtM4WQwOCoDDb-lNpJfyBJR1BP2pRM6CnobiAhdca3hMYhBgw5LaPrA2sMKl-VkbQ/exec';
-const ADMIN_MASTER_PIN = 'MjMxMTI2'; // PIN: 231126
+const ADMIN_MASTER_PIN = 'MjMxMTI2'; // PIN Login Admin: 231126
+const PROCTOR_UNLOCK_PIN = '112233'; // PIN Khusus Pengawas Buka Kunci Layar Siswa
+
+function getActiveProctorPin() {
+  return localStorage.getItem('cendekia_custom_proctor_pin') || PROCTOR_UNLOCK_PIN;
+}
+
+function renderProctorPinReminder() {
+  const displayEl = document.getElementById('activeProctorPinDisplay');
+  if (displayEl) {
+    displayEl.innerText = getActiveProctorPin();
+  }
+}
+
+function generateRandomProctorPin() {
+  const randomPin = Math.floor(100000 + Math.random() * 900000).toString();
+  const input = document.getElementById('customProctorPinInput');
+  if (input) input.value = randomPin;
+}
+
+function saveCustomProctorPin(e) {
+  e.preventDefault();
+  const input = document.getElementById('customProctorPinInput');
+  const btn = document.getElementById('btnSaveProctorPin');
+  const newPin = (input ? input.value : '').trim().toUpperCase();
+
+  if (newPin.length < 4) {
+    alert('Kode buka kunci minimal 4 karakter.');
+    return;
+  }
+
+  localStorage.setItem('cendekia_custom_proctor_pin', newPin);
+  renderProctorPinReminder();
+  if (input) input.value = '';
+
+  // Sinkronkan juga ke Google Sheets agar berlaku di semua perangkat siswa
+  fetch(DEFAULT_GOOGLE_SCRIPT_URL, {
+    method: 'POST',
+    mode: 'no-cors',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      action: 'save_proctor_pin',
+      proctorPin: newPin
+    })
+  }).catch(() => {});
+
+  if (btn) {
+    const ori = btn.innerText;
+    btn.innerText = 'Tersimpan ✓';
+    setTimeout(() => { btn.innerText = ori; }, 1800);
+  }
+}
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E'];
+const ALLOWED_CLASSES = ['5 SD', '6 SD', '7 SMP', '8 SMP', '9 SMP', '10 SMA', '11 SMA', '12 SMA'];
 
 let availablePackets = [];
-let selectedPacketIndex = null;
+let matchedPacketObj = null;
 let activePacket = null;
-let studentInfo = { name: '', school: '', stuClass: '' };
+let studentInfo = { name: '', school: '', targetClass: '', stuClass: '' };
 let studentAnswers = {};
 let doubtQuestions = {};
 let currentQIndex = 0;
+let activeSubjectFilter = 'ALL';
 let remainingSeconds = 0;
+let initialAllocatedSeconds = 0;
+let examStartedAtMs = 0;
 let timerInterval = null;
 let lastResultPayload = null;
-let adminQuestions = [];
 
-// State Monitoring & Rekap
+// Admin State
+let adminQuestions = [];
+let adminSubjects = ['Umum'];
+
+// Anti-Curang & Screen Lock State
 let isExamRunning = false;
+let isScreenLocked = false;
 let tabSwitchCount = 0;
+let examSessionId = '';
+let remoteUnlockPoller = null;
+
+// Rekap State
 let allRecapRows = [];
 let filteredRecapRows = [];
 
@@ -32,7 +95,7 @@ function closeModal(modalId) {
   if (el) el.classList.add('hidden');
 }
 
-// ==================== 1. TAB SWITCHER, PILIH PAKET & MASUK UJIAN ====================
+// ==================== 1. PORTAL LOGIN IDENTITAS -> TOKEN PENENTU KELAS ====================
 function switchPortalRole(role) {
   const tabStu = document.getElementById('tabRoleStudent');
   const tabAdm = document.getElementById('tabRoleAdmin');
@@ -61,123 +124,206 @@ function switchPortalRole(role) {
   refreshIcons();
 }
 
-async function loadPacketsManifest() {
-  const listContainer = document.getElementById('packetsCardList');
-  if (!listContainer) return;
+function getEffectivePacketDurationMinutes(pkt) {
+  const manualMins = parseInt(pkt?.duration) || 60;
+  if (pkt?.startTime && pkt?.endTime) {
+    const startMs = new Date(pkt.startTime).getTime();
+    const endMs = new Date(pkt.endTime).getTime();
+    if (!isNaN(startMs) && !isNaN(endMs) && endMs > startMs) {
+      return Math.max(1, Math.round((endMs - startMs) / 60000));
+    }
+  }
+  return manualMins;
+}
+
+function isPacketScheduledNow(pkt) {
+  const now = Date.now();
+  if (pkt.startTime) {
+    const startMs = new Date(pkt.startTime).getTime();
+    if (!isNaN(startMs) && now < startMs) return { active: false, status: 'upcoming', startMs };
+  }
+  if (pkt.endTime) {
+    const endMs = new Date(pkt.endTime).getTime();
+    if (!isNaN(endMs) && now > endMs) return { active: false, status: 'expired', endMs };
+  }
+  return { active: true, status: 'live' };
+}
+
+async function loadAllAvailablePackets() {
+  let cloudPackets = [];
+  let localPackets = [];
 
   try {
-    const res = await fetch(`paket/manifest.json?t=${Date.now()}`);
-    if (!res.ok) throw new Error('Manifest gagal dimuat');
-    availablePackets = await res.json();
-
-    if (!availablePackets || availablePackets.length === 0) {
-      listContainer.innerHTML = `<div class="muted-text" style="text-align:center; padding:18px;">Belum ada paket ujian tersedia.</div>`;
-      return;
+    const resCloud = await fetch(`${DEFAULT_GOOGLE_SCRIPT_URL}?action=get_packets&t=${Date.now()}`);
+    const dataCloud = await resCloud.json();
+    if (dataCloud.status === 'ok' && Array.isArray(dataCloud.packets)) {
+      cloudPackets = dataCloud.packets.map(p => ({ ...p, source: 'cloud' }));
     }
+  } catch (_) {}
 
-    listContainer.innerHTML = availablePackets.map((pkt, idx) => `
-      <button type="button" class="packet-select-item" onclick="selectExamPacket(${idx})">
-        <div class="packet-item-info">
-          <strong>${pkt.title}</strong>
-          <div class="packet-item-sub">${pkt.subtitle || 'Tryout CBT'}</div>
-          <div class="packet-item-badges">
-            <span class="pkt-mini-pill">${pkt.questionCount} Soal</span>
-            <span class="pkt-mini-pill">${pkt.duration} Menit</span>
-          </div>
-        </div>
-        <span class="packet-item-arrow">
-          <i data-lucide="chevron-right"></i>
-        </span>
-      </button>
-    `).join('');
-    refreshIcons();
-  } catch (err) {
-    listContainer.innerHTML = `<div class="muted-text" style="text-align:center; padding:18px;">Belum ada paket ujian tersedia.</div>`;
-  }
+  try {
+    const resLocal = await fetch(`paket/manifest.json?t=${Date.now()}`);
+    if (resLocal.ok) {
+      const arr = await resLocal.json();
+      localPackets = (arr || []).map(p => ({ ...p, source: 'local' }));
+    }
+  } catch (_) {}
+
+  availablePackets = [...cloudPackets, ...localPackets];
+  updateAdminDashboardStats();
 }
 
-function selectExamPacket(idx) {
-  const pkt = availablePackets[idx];
-  if (!pkt) return;
-
-  selectedPacketIndex = idx;
-  document.getElementById('tokenErrorMsg').classList.add('hidden');
-  document.getElementById('selectedPacketBadge').innerText = `${pkt.questionCount} Soal • ${pkt.duration} Menit`;
-  document.getElementById('selectedPacketHeading').innerText = pkt.title;
-  document.getElementById('selectedPacketSubheading').innerText = 'Lengkapi biodata peserta dan masukkan token ujian';
-
-  // Sembunyikan tab switcher Peserta Ujian / Admin agar header naik sejajar
-  const roleSwitcher = document.querySelector('.role-tab-switcher');
-  if (roleSwitcher) roleSwitcher.classList.add('hidden');
-
-  document.getElementById('packetSelectionStep').classList.add('hidden');
-  document.getElementById('studentBiodataStep').classList.remove('hidden');
-  refreshIcons();
-
-  const nameInput = document.getElementById('stuName');
-  if (nameInput) setTimeout(() => nameInput.focus(), 60);
-}
-
-function backToPacketSelection() {
-  selectedPacketIndex = null;
-
-  // Tampilkan kembali tab switcher Peserta Ujian / Admin
-  const roleSwitcher = document.querySelector('.role-tab-switcher');
-  if (roleSwitcher) roleSwitcher.classList.remove('hidden');
-
-  document.getElementById('studentBiodataStep').classList.add('hidden');
-  document.getElementById('packetSelectionStep').classList.remove('hidden');
-  refreshIcons();
-}
-
-async function handleDirectExamLogin(e) {
+async function handleTokenRoutingLogin(e) {
   e.preventDefault();
   const errEl = document.getElementById('tokenErrorMsg');
-  const submitBtn = document.getElementById('btnStartExamSubmit');
-
+  const submitBtn = document.getElementById('btnVerifyTokenSubmit');
   errEl.classList.add('hidden');
-
-  if (selectedPacketIndex === null || !availablePackets[selectedPacketIndex]) {
-    alert('Silakan pilih paket ujian tryout terlebih dahulu.');
-    backToPacketSelection();
-    return;
-  }
 
   const name = document.getElementById('stuName').value.trim();
   const school = document.getElementById('stuSchool').value.trim();
-  const stuClass = document.getElementById('stuClass').value.trim();
+  const stuClassDetail = document.getElementById('stuClassDetail').value.trim();
   const inputToken = document.getElementById('stuToken').value.trim().toUpperCase();
 
+  if (!inputToken) return;
+
   submitBtn.disabled = true;
-  submitBtn.innerText = 'Memeriksa Paket...';
+  submitBtn.innerText = 'Mencocokkan Token...';
 
   try {
-    const meta = availablePackets[selectedPacketIndex];
-    const res = await fetch(`paket/${meta.file}?t=${Date.now()}`);
-    if (!res.ok) throw new Error('File soal tidak ditemukan');
-    const packetData = await res.json();
+    if (availablePackets.length === 0) {
+      await loadAllAvailablePackets();
+    }
 
-    const validToken = (packetData.token || '').trim().toUpperCase();
-    if (validToken && inputToken !== validToken) {
+    let foundPacket = availablePackets.find(
+      p => (p.token || '').trim().toUpperCase() === inputToken
+    );
+
+    if (!foundPacket) {
+      for (const pkt of availablePackets) {
+        if (!pkt.questions && pkt.file) {
+          try {
+            const res = await fetch(`paket/${pkt.file}?t=${Date.now()}`);
+            if (res.ok) {
+              const fullData = await res.json();
+              if ((fullData.token || '').trim().toUpperCase() === inputToken) {
+                foundPacket = fullData;
+                break;
+              }
+            }
+          } catch (_) {}
+        }
+      }
+    }
+
+    if (!foundPacket) {
+      errEl.innerText = 'Token ujian tidak ditemukan. Pastikan huruf & angka token benar.';
       errEl.classList.remove('hidden');
-      submitBtn.disabled = false;
-      submitBtn.innerText = 'Mulai Mengerjakan';
       return;
     }
 
-    activePacket = packetData;
-    studentInfo = { name, school, stuClass };
+    if (!foundPacket.questions && foundPacket.file) {
+      const res = await fetch(`paket/${foundPacket.file}?t=${Date.now()}`);
+      if (!res.ok) throw new Error('File soal tidak ditemukan');
+      foundPacket = await res.json();
+    }
 
-    startExamSession();
+    const targetClass = (foundPacket.targetClass || '6 SD').trim();
+    const sched = isPacketScheduledNow(foundPacket);
+
+    matchedPacketObj = foundPacket;
+    studentInfo = {
+      name,
+      school,
+      targetClass,
+      stuClass: `${targetClass} (${stuClassDetail})`
+    };
+
+    const roleSwitcher = document.querySelector('.role-tab-switcher');
+    if (roleSwitcher) roleSwitcher.classList.add('hidden');
+
+    document.getElementById('studentIdentityStep').classList.add('hidden');
+    document.getElementById('studentConfirmPacketStep').classList.remove('hidden');
+
+    document.getElementById('detectedClassBadge').innerText = `Kelas ${targetClass}`;
+    document.getElementById('confirmStudentIdentityLine').innerText =
+      `Peserta: ${name} • ${school} (${stuClassDetail})`;
+
+    const qCount = foundPacket.questionCount || (foundPacket.questions ? foundPacket.questions.length : 0);
+    const effectiveDuration = getEffectivePacketDurationMinutes(foundPacket);
+    const launchBtn = document.getElementById('btnLaunchDetectedExam');
+    let schedBadgeHtml = `<span class="pkt-mini-pill" style="background:#15803d;">JADWAL AKTIF</span>`;
+
+    if (sched.status === 'upcoming') {
+      const dt = new Date(sched.startMs).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+      schedBadgeHtml = `<span class="pkt-mini-pill" style="background:#d97706;">Mulai: ${dt} WIB</span>`;
+      launchBtn.disabled = true;
+      launchBtn.innerText = 'Jadwal Ujian Belum Dimulai';
+    } else if (sched.status === 'expired') {
+      schedBadgeHtml = `<span class="pkt-mini-pill" style="background:#4b5563;">JADWAL BERAKHIR</span>`;
+      launchBtn.disabled = true;
+      launchBtn.innerText = 'Jadwal Ujian Sudah Ditutup';
+    } else {
+      launchBtn.disabled = false;
+      launchBtn.innerText = `Mulai Ujian Kelas ${targetClass}`;
+    }
+
+    document.getElementById('matchedPacketCardContainer').innerHTML = `
+      <div class="packet-select-item">
+        <div class="packet-item-info">
+          <strong>${foundPacket.title}</strong>
+          <div class="packet-item-sub">${foundPacket.subtitle || `Paket Ujian Khusus Kelas ${targetClass}`}</div>
+          <div class="packet-item-badges">
+            <span class="pkt-mini-pill">Kelas ${targetClass}</span>
+            <span class="pkt-mini-pill">${qCount} Soal</span>
+            <span class="pkt-mini-pill">${effectiveDuration} Menit</span>
+            ${schedBadgeHtml}
+          </div>
+        </div>
+        <span class="packet-item-arrow">
+          <i data-lucide="check-circle-2"></i>
+        </span>
+      </div>
+    `;
+    refreshIcons();
   } catch (err) {
-    alert('Gagal memuat paket soal. Pastikan koneksi stabil dan file paket tersedia.');
+    errEl.innerText = 'Gagal memeriksa token ke server. Periksa koneksi internetmu.';
+    errEl.classList.remove('hidden');
   } finally {
     submitBtn.disabled = false;
-    submitBtn.innerText = 'Mulai Mengerjakan';
+    submitBtn.innerText = 'Cek Paket Ujian';
   }
 }
 
-// ==================== 2. SESI UJIAN CBT & DETEKSI PINDAH TAB ====================
+function backToIdentityStep() {
+  matchedPacketObj = null;
+  const roleSwitcher = document.querySelector('.role-tab-switcher');
+  if (roleSwitcher) roleSwitcher.classList.remove('hidden');
+
+  document.getElementById('studentConfirmPacketStep').classList.add('hidden');
+  document.getElementById('studentIdentityStep').classList.remove('hidden');
+  refreshIcons();
+}
+
+function launchConfirmedExam() {
+  if (!matchedPacketObj) return;
+  const sched = isPacketScheduledNow(matchedPacketObj);
+  if (!sched.active) {
+    alert('Jadwal ujian ini belum aktif atau sudah selesai.');
+    return;
+  }
+  activePacket = matchedPacketObj;
+
+  // Aktifkan Fullscreen Browser saat ujian dimulai
+  try {
+    if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  } catch (_) {}
+
+  startExamSession();
+}
+
+// ==================== 2. SESI UJIAN CBT, JADWAL SERENTAK, MULTI-SECTION & HOTS ====================
 function getStorageBackupKey() {
   const slug = (activePacket?.title || 'paket').replace(/\s+/g, '_');
   const stu = (studentInfo?.name || 'siswa').replace(/\s+/g, '_');
@@ -191,7 +337,10 @@ function saveProgressLocally() {
       studentAnswers,
       doubtQuestions,
       remainingSeconds,
-      tabSwitchCount
+      examStartedAtMs,
+      tabSwitchCount,
+      isScreenLocked,
+      examSessionId
     }));
   } catch (_) {}
 }
@@ -200,42 +349,92 @@ function startExamSession() {
   studentAnswers = {};
   doubtQuestions = {};
   currentQIndex = 0;
-  remainingSeconds = (parseInt(activePacket.duration) || 60) * 60;
+  activeSubjectFilter = 'ALL';
+  examStartedAtMs = Date.now();
+
+  // Durasi dasar mengikuti selisih startTime - endTime (atau durasi manual jika jadwal kosong)
+  let durationSec = getEffectivePacketDurationMinutes(activePacket) * 60;
+  if (activePacket.endTime) {
+    const endMs = new Date(activePacket.endTime).getTime();
+    if (!isNaN(endMs) && endMs > Date.now()) {
+      const untilEndSec = Math.floor((endMs - Date.now()) / 1000);
+      durationSec = Math.min(durationSec, untilEndSec);
+    }
+  }
+
+  remainingSeconds = durationSec;
+  initialAllocatedSeconds = durationSec;
   tabSwitchCount = 0;
+  isScreenLocked = false;
   isExamRunning = true;
+  examSessionId = `SES_${Date.now()}_${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
 
   const saved = localStorage.getItem(getStorageBackupKey());
+  let wasLockedBeforeRefresh = false;
+
   if (saved) {
     try {
       const parsed = JSON.parse(saved);
       if (parsed.studentAnswers) studentAnswers = parsed.studentAnswers;
       if (parsed.doubtQuestions) doubtQuestions = parsed.doubtQuestions;
-      if (parsed.remainingSeconds > 10) remainingSeconds = parsed.remainingSeconds;
+      if (parsed.remainingSeconds > 10) remainingSeconds = Math.min(durationSec, parsed.remainingSeconds);
+      if (parsed.examStartedAtMs) examStartedAtMs = parsed.examStartedAtMs;
       if (parsed.tabSwitchCount) tabSwitchCount = parsed.tabSwitchCount;
+      if (parsed.examSessionId) examSessionId = parsed.examSessionId;
+      if (parsed.isScreenLocked) wasLockedBeforeRefresh = true;
     } catch (_) {}
-  }
-
-  const warnBanner = document.getElementById('tabWarningBanner');
-  if (warnBanner) {
-    if (tabSwitchCount > 0) {
-      document.getElementById('tabWarningText').innerText =
-        `Peringatan: Terdeteksi meninggalkan layar ujian sebanyak ${tabSwitchCount}x. Aktivitas ini tercatat di laporan pengawas.`;
-      warnBanner.classList.remove('hidden');
-    } else {
-      warnBanner.classList.add('hidden');
-    }
   }
 
   document.getElementById('homeScreen').classList.add('hidden');
   document.getElementById('examScreen').classList.remove('hidden');
 
-  document.getElementById('topbarStudentName').innerText = `${studentInfo.name} (${studentInfo.stuClass})`;
+  document.getElementById('topbarStudentName').innerText = `${studentInfo.name} • ${studentInfo.stuClass}`;
   document.getElementById('topbarPacketTitle').innerText = `${activePacket.title} • ${studentInfo.school}`;
 
+  renderSubjectSectionsBar();
   renderCBTQuestion();
   renderNumberGrid();
   startCountdownTimer();
   refreshIcons();
+
+  // Jika siswa me-refresh halaman saat posisi layar masih terkunci, kunci kembali
+  if (wasLockedBeforeRefresh) {
+    triggerScreenLock('Percobaan memuat ulang halaman saat layar terkunci', true);
+  }
+}
+
+function renderSubjectSectionsBar() {
+  const bar = document.getElementById('examSectionsBar');
+  if (!bar) return;
+
+  const questions = activePacket.questions || [];
+  const subjects = [...new Set(questions.map(q => (q.subject || '').trim()).filter(Boolean))];
+
+  if (subjects.length <= 1) {
+    bar.classList.add('hidden');
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  const allBtn = `<button type="button" class="sec-pill-btn ${activeSubjectFilter === 'ALL' ? 'active' : ''}" onclick="jumpToSubjectSection('ALL')">Semua Mapel (${questions.length})</button>`;
+  const subBtns = subjects.map(sub => {
+    const count = questions.filter(q => (q.subject || '').trim() === sub).length;
+    return `<button type="button" class="sec-pill-btn ${activeSubjectFilter === sub ? 'active' : ''}" onclick="jumpToSubjectSection('${sub.replace(/'/g, "\\'")}')">${sub} (${count})</button>`;
+  }).join('');
+
+  bar.innerHTML = allBtn + subBtns;
+}
+
+function jumpToSubjectSection(subjectName) {
+  activeSubjectFilter = subjectName;
+  const questions = activePacket.questions || [];
+  if (subjectName !== 'ALL') {
+    const firstIdx = questions.findIndex(q => (q.subject || '').trim() === subjectName);
+    if (firstIdx !== -1) currentQIndex = firstIdx;
+  }
+  renderSubjectSectionsBar();
+  renderCBTQuestion();
+  renderNumberGrid();
 }
 
 function startCountdownTimer() {
@@ -253,6 +452,17 @@ function startCountdownTimer() {
 
   updateUI();
   timerInterval = setInterval(() => {
+    // Cek real-time apakah jam tutup serentak (endTime) sudah lewat
+    if (activePacket && activePacket.endTime) {
+      const endMs = new Date(activePacket.endTime).getTime();
+      if (!isNaN(endMs) && Date.now() >= endMs) {
+        clearInterval(timerInterval);
+        finalizeAndSubmitExam();
+        return;
+      }
+    }
+
+    if (isScreenLocked) return;
     remainingSeconds--;
     saveProgressLocally();
     if (remainingSeconds <= 0) {
@@ -264,24 +474,117 @@ function startCountdownTimer() {
   }, 1000);
 }
 
-// Deteksi jika siswa berpindah tab atau keluar dari browser saat ujian berlangsung
+// ==================== ANTI-CURANG: SCREEN LOCK & DUAL UNLOCK ====================
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && isExamRunning) {
-    recordTabSwitchViolation();
+  if (document.hidden && isExamRunning && !isScreenLocked) {
+    triggerScreenLock('Meninggalkan tab / layar browser ujian');
   }
 });
 
-function recordTabSwitchViolation() {
-  tabSwitchCount++;
+window.addEventListener('blur', () => {
+  if (isExamRunning && !isScreenLocked) {
+    triggerScreenLock('Membuka aplikasi lain / keluar jendela ujian');
+  }
+});
+
+function triggerScreenLock(reason, isRestore = false) {
+  if (!isRestore) {
+    tabSwitchCount++;
+  }
+  isScreenLocked = true;
   saveProgressLocally();
+
+  const modal = document.getElementById('screenLockModal');
+  if (modal) {
+    document.getElementById('lockReasonText').innerText =
+      `Terdeteksi pelanggaran: ${reason}. Layar ujian otomatis terkunci. Hubungi pengawas di ruangan atau tunggu Admin membuka kunci dari pusat.`;
+    document.getElementById('lockStudentLabel').innerText = `${studentInfo.name} (${studentInfo.stuClass})`;
+    document.getElementById('lockCountLabel').innerText = `${tabSwitchCount}x Pelanggaran`;
+    document.getElementById('lockRemoteStatus').innerText = 'Melaporkan ke server Admin...';
+    document.getElementById('supervisorUnlockPin').value = '';
+    document.getElementById('unlockPinError').classList.add('hidden');
+    modal.classList.remove('hidden');
+    refreshIcons();
+  }
+
+  sendLockEventToCloud('lock_student');
+
+  if (remoteUnlockPoller) clearInterval(remoteUnlockPoller);
+  remoteUnlockPoller = setInterval(() => {
+    checkRemoteUnlockManual(true);
+  }, 5000);
+}
+
+async function sendLockEventToCloud(actionType) {
+  try {
+    await fetch(DEFAULT_GOOGLE_SCRIPT_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: actionType,
+        sessionId: examSessionId,
+        studentName: studentInfo.name,
+        stuClass: studentInfo.stuClass,
+        school: studentInfo.school,
+        packetTitle: activePacket.title,
+        violations: tabSwitchCount,
+        timestamp: new Date().toLocaleString('id-ID')
+      })
+    });
+    const statusEl = document.getElementById('lockRemoteStatus');
+    if (statusEl && actionType === 'lock_student') {
+      statusEl.innerText = 'Tercatat di Panel Admin (Menunggu Buka Kunci)';
+    }
+  } catch (_) {}
+}
+
+function attemptPinUnlock(e) {
+  e.preventDefault();
+  const pin = document.getElementById('supervisorUnlockPin').value.trim().toUpperCase();
+  if (pin === getActiveProctorPin().toUpperCase()) {
+    unlockStudentScreen('PIN Pengawas Lokal');
+  } else {
+    document.getElementById('unlockPinError').classList.remove('hidden');
+  }
+}
+
+async function checkRemoteUnlockManual(isSilent = false) {
+  const statusEl = document.getElementById('lockRemoteStatus');
+  if (!isSilent && statusEl) statusEl.innerText = 'Memeriksa izin Admin...';
+
+  try {
+    const res = await fetch(`${DEFAULT_GOOGLE_SCRIPT_URL}?action=check_lock_status&sessionId=${encodeURIComponent(examSessionId)}&t=${Date.now()}`);
+    const data = await res.json();
+    if (data.status === 'unlocked') {
+      unlockStudentScreen('Izin Jarak Jauh Admin');
+    } else if (!isSilent && statusEl) {
+      statusEl.innerText = 'Masih terkunci. Minta Admin klik Buka Kunci di Panel Monitoring.';
+    }
+  } catch (_) {
+    if (!isSilent && statusEl) statusEl.innerText = 'Gagal terhubung ke server. Gunakan PIN Pengawas di tempat.';
+  }
+}
+
+function unlockStudentScreen(methodLabel) {
+  isScreenLocked = false;
+  saveProgressLocally();
+  if (remoteUnlockPoller) clearInterval(remoteUnlockPoller);
+  closeModal('screenLockModal');
+
+  try {
+    if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  } catch (_) {}
 
   const banner = document.getElementById('tabWarningBanner');
   const textEl = document.getElementById('tabWarningText');
   if (banner && textEl) {
-    textEl.innerText = `Peringatan: Terdeteksi meninggalkan layar ujian sebanyak ${tabSwitchCount}x. Aktivitas ini tercatat di laporan pengawas.`;
+    textEl.innerText = `Layar dibuka kembali (${methodLabel}). Total pelanggaran tercatat: ${tabSwitchCount}x.`;
     banner.classList.remove('hidden');
-    refreshIcons();
   }
+  sendLockEventToCloud('unlock_confirmed');
 }
 
 function renderCBTQuestion() {
@@ -291,6 +594,23 @@ function renderCBTQuestion() {
 
   const total = questions.length;
   document.getElementById('cbtQuestionNum').innerText = `Soal No. ${currentQIndex + 1} dari ${total}`;
+
+  const subBadge = document.getElementById('cbtQuestionSubject');
+  if (q.subject && q.subject.trim() !== '') {
+    subBadge.innerText = q.subject;
+    subBadge.classList.remove('hidden');
+    document.getElementById('activeSectionLabel').innerText = `Mapel: ${q.subject}`;
+  } else {
+    subBadge.classList.add('hidden');
+    document.getElementById('activeSectionLabel').innerText = 'Lembar Ujian CBT';
+  }
+
+  const hotsBadge = document.getElementById('cbtQuestionHots');
+  if (q.isHots) {
+    hotsBadge.classList.remove('hidden');
+  } else {
+    hotsBadge.classList.add('hidden');
+  }
 
   let typeLabel = 'Pilihan Ganda';
   if (q.type === 'mcma') typeLabel = 'Pilihan Ganda Kompleks (MCMA)';
@@ -378,6 +698,7 @@ function renderCBTQuestion() {
   }
 
   updateAnsweredCounter();
+  refreshIcons();
 }
 
 function selectOptionAnswer(letter, isMcma) {
@@ -444,9 +765,13 @@ function updateAnsweredCounter() {
 function renderNumberGrid() {
   const grid = document.getElementById('questionNumberGrid');
   grid.innerHTML = '';
-  const total = activePacket.questions.length;
+  const questions = activePacket.questions || [];
 
-  for (let idx = 0; idx < total; idx++) {
+  questions.forEach((q, idx) => {
+    if (activeSubjectFilter !== 'ALL' && (q.subject || '').trim() !== activeSubjectFilter) {
+      return;
+    }
+
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'num-btn';
@@ -454,6 +779,7 @@ function renderNumberGrid() {
     if (doubtQuestions[idx]) btn.classList.add('doubt');
     else if (isQuestionAnswered(idx)) btn.classList.add('answered');
     if (idx === currentQIndex) btn.classList.add('current');
+    if (q.isHots) btn.classList.add('is-hots');
 
     btn.innerText = idx + 1;
     btn.onclick = () => {
@@ -462,10 +788,10 @@ function renderNumberGrid() {
       renderNumberGrid();
     };
     grid.appendChild(btn);
-  }
+  });
 }
 
-// ==================== 3. PENILAIAN OTOMATIS & KIRIM KE GOOGLE SHEETS ====================
+// ==================== 3. PENILAIAN OTOMATIS (SKALA 100 PER MAPEL, HOTS & DURASI) ====================
 function openConfirmSubmitModal() {
   const total = activePacket.questions.length;
   let answered = 0;
@@ -487,6 +813,10 @@ function calculateExamScore() {
   let maxScore = 0;
   let correctCount = 0;
   let answeredCount = 0;
+
+  let hotsCorrectCount = 0;
+  let hotsTotalCount = 0;
+  const subjectStats = {};
   const rawAnswersList = [];
 
   const mcmaRule = activePacket.mcmaRule || 'all_or_nothing';
@@ -494,6 +824,8 @@ function calculateExamScore() {
   activePacket.questions.forEach((q, idx) => {
     const pts = parseFloat(q.points) || 1;
     maxScore += pts;
+    let earnedPts = 0;
+    let isCorrect = false;
 
     if (isQuestionAnswered(idx)) answeredCount++;
 
@@ -509,10 +841,10 @@ function calculateExamScore() {
         });
 
         if (matched === keyArr.length) {
-          totalScore += pts;
-          correctCount++;
+          earnedPts = pts;
+          isCorrect = true;
         } else if (mcmaRule === 'partial' && matched > 0) {
-          totalScore += pts * (matched / keyArr.length);
+          earnedPts = pts * (matched / keyArr.length);
         }
       }
     } else if (q.type === 'mcma') {
@@ -522,13 +854,12 @@ function calculateExamScore() {
 
       const isExact = userAns.length === keyAns.length && userAns.every((v, i) => v === keyAns[i]);
       if (isExact) {
-        totalScore += pts;
-        correctCount++;
+        earnedPts = pts;
+        isCorrect = true;
       } else if (mcmaRule === 'partial' && userAns.length > 0 && keyAns.length > 0) {
         const hasWrongOption = userAns.some(ans => !keyAns.includes(ans));
         if (!hasWrongOption) {
-          const ratio = userAns.length / keyAns.length;
-          totalScore += pts * ratio;
+          earnedPts = pts * (userAns.length / keyAns.length);
         }
       }
     } else {
@@ -537,26 +868,72 @@ function calculateExamScore() {
       rawAnswersList.push(`${idx + 1}:${userAns[0] || '-'}`);
 
       if (userAns[0] && userAns[0] === keyAns[0]) {
-        totalScore += pts;
-        correctCount++;
+        earnedPts = pts;
+        isCorrect = true;
       }
     }
+
+    totalScore += earnedPts;
+    if (isCorrect) correctCount++;
+
+    if (q.isHots) {
+      hotsTotalCount++;
+      if (isCorrect) hotsCorrectCount++;
+    }
+
+    const subj = (q.subject || 'Umum').trim();
+    if (!subjectStats[subj]) subjectStats[subj] = { earned: 0, max: 0 };
+    subjectStats[subj].earned += earnedPts;
+    subjectStats[subj].max += pts;
   });
+
+  // Hitung skor skala 0-100 untuk masing-masing mapel
+  const subjectScaledList = Object.keys(subjectStats).map(subj => {
+    const s = subjectStats[subj];
+    const scaled100 = s.max > 0 ? Math.round((s.earned / s.max) * 10000) / 100 : 0;
+    return { subject: subj, scaled100, earned: s.earned, max: s.max };
+  });
+
+  const overallScaled100 = maxScore > 0 ? Math.round((totalScore / maxScore) * 10000) / 100 : 0;
 
   return {
     totalScore: Math.round(totalScore * 100) / 100,
-    maxScore,
+    maxScore: Math.round(maxScore * 100) / 100,
+    overallScaled100,
     correctCount,
     answeredCount,
     wrongOrEmpty: activePacket.questions.length - correctCount,
+    hotsCorrectCount,
+    hotsTotalCount,
+    subjectScaledList,
     rawAnswersString: rawAnswersList.join(' | ')
   };
 }
 
+function formatDurationSeconds(sec) {
+  const safeSec = Math.max(0, Math.floor(sec));
+  const m = Math.floor(safeSec / 60);
+  const s = safeSec % 60;
+  return `${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}d`;
+}
+
 async function finalizeAndSubmitExam() {
   isExamRunning = false;
+  isScreenLocked = false;
   if (timerInterval) clearInterval(timerInterval);
+  if (remoteUnlockPoller) clearInterval(remoteUnlockPoller);
   closeModal('confirmSubmitModal');
+  closeModal('screenLockModal');
+
+  // Keluar dari mode Fullscreen saat ujian selesai
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  } catch (_) {}
+
+  const usedSeconds = Math.max(1, initialAllocatedSeconds - remainingSeconds);
+  const durationFormatted = formatDurationSeconds(usedSeconds);
 
   const result = calculateExamScore();
   localStorage.removeItem(getStorageBackupKey());
@@ -566,11 +943,40 @@ async function finalizeAndSubmitExam() {
 
   document.getElementById('resStudentName').innerText = studentInfo.name;
   document.getElementById('resStudentMeta').innerText = `${studentInfo.school} • ${studentInfo.stuClass} (${activePacket.title})`;
-  document.getElementById('resTotalScore').innerText = result.totalScore;
-  document.getElementById('resMaxScore').innerText = `dari ${result.maxScore} poin maksimal`;
+  document.getElementById('resTotalScore').innerText = result.overallScaled100;
+  document.getElementById('resMaxScore').innerText = `Skala 100 (Poin Mentah: ${result.totalScore} / ${result.maxScore})`;
   document.getElementById('resAnswered').innerText = result.answeredCount;
   document.getElementById('resCorrect').innerText = result.correctCount;
-  document.getElementById('resWrong').innerText = result.wrongOrEmpty;
+  document.getElementById('resDurationUsed').innerText = durationFormatted;
+
+  const bdBox = document.getElementById('resSectionBreakdown');
+  if (bdBox && (result.subjectScaledList.length > 1 || result.hotsTotalCount > 0)) {
+    let html = '';
+    if (result.subjectScaledList.length > 1) {
+      html += result.subjectScaledList.map(item => `
+        <div class="res-bd-row">
+          <span>Mapel: <strong>${item.subject}</strong></span>
+          <strong>Nilai ${item.scaled100} <small class="muted-text">(${Math.round(item.earned * 100) / 100}/${item.max})</small></strong>
+        </div>
+      `).join('');
+    }
+    if (result.hotsTotalCount > 0) {
+      html += `
+        <div class="res-bd-row" style="background:#fffbeb; border:1px solid #fde68a;">
+          <span style="color:#b45309;">Benar Soal <strong>HOTS</strong> (Tie-Breaker Ranking)</span>
+          <strong style="color:#b45309;">${result.hotsCorrectCount} / ${result.hotsTotalCount} Soal</strong>
+        </div>
+      `;
+    }
+    bdBox.innerHTML = html;
+    bdBox.classList.remove('hidden');
+  } else if (bdBox) {
+    bdBox.classList.add('hidden');
+  }
+
+  const subjectSummaryStr = result.subjectScaledList
+    .map(s => `${s.subject}:${s.scaled100}`)
+    .join(', ');
 
   lastResultPayload = {
     timestamp: new Date().toLocaleString('id-ID'),
@@ -578,9 +984,16 @@ async function finalizeAndSubmitExam() {
     name: studentInfo.name,
     school: studentInfo.school,
     stuClass: studentInfo.stuClass,
-    score: result.totalScore,
-    maxScore: result.maxScore,
+    score: result.overallScaled100,
+    maxScore: 100,
+    rawPoints: `${result.totalScore}/${result.maxScore}`,
     correctCount: result.correctCount,
+    hotsCorrect: result.hotsCorrectCount,
+    hotsTotal: result.hotsTotalCount,
+    hotsScore: result.hotsTotalCount > 0 ? `${result.hotsCorrectCount}/${result.hotsTotalCount}` : '-',
+    durationSeconds: usedSeconds,
+    durationFormatted: durationFormatted,
+    subjectBreakdown: subjectSummaryStr,
     tabSwitches: tabSwitchCount,
     rawAnswers: result.rawAnswersString
   };
@@ -589,18 +1002,12 @@ async function finalizeAndSubmitExam() {
 }
 
 async function sendPayloadWithRetry(payload, maxRetries = 4) {
-  const scriptUrl = DEFAULT_GOOGLE_SCRIPT_URL;
   const retryBtn = document.getElementById('btnRetrySync');
-
-  if (!scriptUrl || scriptUrl.includes('PASTE_URL')) {
-    return;
-  }
-
   if (retryBtn) retryBtn.classList.add('hidden');
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
-      await fetch(scriptUrl, {
+      await fetch(DEFAULT_GOOGLE_SCRIPT_URL, {
         method: 'POST',
         mode: 'no-cors',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -625,10 +1032,10 @@ function retrySendToGoogleSheets() {
 function backToHome() {
   document.getElementById('resultScreen').classList.add('hidden');
   document.getElementById('homeScreen').classList.remove('hidden');
-  backToPacketSelection();
+  backToIdentityStep();
 }
 
-// ==================== 4. PANEL ADMIN 2-CARD SIDEBAR WORKSPACE ====================
+// ==================== 4. PANEL ADMIN: KELAS (5 SD–12 SMA), TOKEN, JADWAL & MAPEL ====================
 function submitAdminAuth(e) {
   e.preventDefault();
   const pin = document.getElementById('adminPinInput').value.trim();
@@ -644,13 +1051,15 @@ function openAdminPanel() {
   document.getElementById('homeScreen').classList.add('hidden');
   document.getElementById('adminScreen').classList.remove('hidden');
 
+  renderAdminSubjectChips();
+
   if (adminQuestions.length === 0) {
     addBulkQuestions(5);
   } else {
     renderAdminQuestions();
   }
 
-  switchAdminTab('dashboard');
+  switchAdminTab('recap');
   updateAdminDashboardStats();
   refreshIcons();
 }
@@ -661,10 +1070,41 @@ function exitAdminPanel() {
   switchPortalRole('student');
 }
 
+function toggleAdminSoalFolder() {
+  const submenu = document.getElementById('adminSoalSubmenu');
+  const group = document.getElementById('adminSoalFolderGroup');
+  if (!submenu || !group) return;
+
+  const isCurrentlyHidden = submenu.classList.contains('hidden');
+  if (isCurrentlyHidden) {
+    submenu.classList.remove('hidden');
+    group.classList.add('open');
+
+    // Jika belum berada di salah satu tab dalam folder Soal, langsung buka langkah 1
+    const activeTabBtn = document.querySelector('.admin-nav-item.active');
+    const activeTabName = activeTabBtn ? activeTabBtn.dataset.tab : '';
+    if (activeTabName !== 'settings' && activeTabName !== 'questions') {
+      switchAdminTab('settings');
+    }
+  } else {
+    submenu.classList.add('hidden');
+    group.classList.remove('open');
+  }
+  refreshIcons();
+}
+
 function switchAdminTab(tabName) {
   document.querySelectorAll('.admin-nav-item').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === tabName);
   });
+
+  // Pastikan folder Soal terbuka otomatis saat membuka langkah 1 (settings) atau langkah 2 (questions)
+  const submenu = document.getElementById('adminSoalSubmenu');
+  const group = document.getElementById('adminSoalFolderGroup');
+  if (submenu && group && (tabName === 'settings' || tabName === 'questions')) {
+    submenu.classList.remove('hidden');
+    group.classList.add('open');
+  }
 
   document.querySelectorAll('.admin-tab-pane').forEach(pane => {
     pane.classList.add('hidden');
@@ -676,47 +1116,101 @@ function switchAdminTab(tabName) {
   if (tabName === 'recap' && allRecapRows.length === 0) {
     fetchRecapFromSheets();
   }
+  if (tabName === 'monitoring') {
+    fetchLockedStudents();
+  }
 
   updateAdminDashboardStats();
   refreshIcons();
 }
 
+function renderAdminSubjectChips() {
+  const container = document.getElementById('adminSubjectsList');
+  if (!container) return;
+
+  container.innerHTML = adminSubjects.map((sub, idx) => `
+    <span class="subject-chip">
+      ${sub}
+      ${adminSubjects.length > 1 ? `<button type="button" onclick="removeAdminSubjectSection(${idx})" title="Hapus Mapel">✕</button>` : ''}
+    </span>
+  `).join('');
+}
+
+function addAdminSubjectSection() {
+  const name = prompt('Masukkan nama Section Mata Pelajaran (contoh: Matematika, Bahasa Indonesia, IPA):');
+  if (!name || !name.trim()) return;
+  const clean = name.trim();
+  if (!adminSubjects.includes(clean)) {
+    adminSubjects.push(clean);
+    renderAdminSubjectChips();
+    renderAdminQuestions();
+  }
+}
+
+function removeAdminSubjectSection(idx) {
+  if (adminSubjects.length <= 1) return;
+  adminSubjects.splice(idx, 1);
+  renderAdminSubjectChips();
+  renderAdminQuestions();
+}
+
 function updateAdminDashboardStats() {
   const qCount = adminQuestions.length;
+  const hotsCount = adminQuestions.filter(q => q.isHots).length;
   const title = (document.getElementById('admTitle')?.value || '').trim() || 'Paket Tryout LBB';
-  const duration = parseInt(document.getElementById('admDuration')?.value) || 60;
-  const token = (document.getElementById('admToken')?.value || '').trim().toUpperCase() || 'TRYOUT26';
+  const targetClass = document.getElementById('admTargetClass')?.value || '6 SD';
+  const rawDuration = parseInt(document.getElementById('admDuration')?.value) || 60;
+  const token = (document.getElementById('admToken')?.value || '').trim().toUpperCase() || 'TRYOUT6A';
+  const startStr = document.getElementById('admStartTime')?.value || '';
+  const endStr = document.getElementById('admEndTime')?.value || '';
+  const duration = getEffectivePacketDurationMinutes({
+    duration: rawDuration,
+    startTime: startStr,
+    endTime: endStr
+  });
 
   const sideBadge = document.getElementById('sideQCountBadge');
   const dashQ = document.getElementById('dashDraftQCount');
+  const dashHots = document.getElementById('dashDraftHotsCount');
   const dashTok = document.getElementById('dashDraftToken');
   const dashDur = document.getElementById('dashDraftDuration');
   const dashInstalled = document.getElementById('dashInstalledCount');
   const pubTitle = document.getElementById('pubPreviewTitle');
   const pubMeta = document.getElementById('pubPreviewMeta');
+  const pubSched = document.getElementById('pubPreviewSchedule');
 
   if (sideBadge) sideBadge.innerText = qCount;
   if (dashQ) dashQ.innerText = `${qCount} Soal`;
+  if (dashHots) dashHots.innerText = `${hotsCount} Soal HOTS`;
   if (dashTok) dashTok.innerText = token;
-  if (dashDur) dashDur.innerText = `Durasi ${duration} Menit`;
+  if (dashDur) dashDur.innerText = `Kelas ${targetClass} • ${duration}m`;
   if (dashInstalled) dashInstalled.innerText = `${availablePackets.length} Paket`;
   if (pubTitle) pubTitle.innerText = title;
-  if (pubMeta) pubMeta.innerText = `${qCount} Soal • Durasi ${duration} Menit • Token: ${token}`;
+  if (pubMeta) pubMeta.innerText = `Kelas ${targetClass} • ${qCount} Soal (${hotsCount} HOTS) • ${duration} Menit • Token: ${token}`;
+  if (pubSched) {
+    pubSched.innerText = (startStr || endStr)
+      ? `Jadwal Tayang: ${startStr.replace('T', ' ') || 'Sekarang'} s/d ${endStr.replace('T', ' ') || 'Seterusnya'} WIB`
+      : 'Jadwal Tayang: Langsung aktif tanpa batas waktu';
+  }
 
   const listEl = document.getElementById('dashActivePacketsList');
   if (listEl) {
     if (!availablePackets || availablePackets.length === 0) {
-      listEl.innerHTML = `<p class="muted-text">Belum ada paket terpasang (atau sedang dijalankan via file lokal tanpa server).</p>`;
+      listEl.innerHTML = `<p class="muted-text">Belum ada paket terpublikasi.</p>`;
     } else {
-      listEl.innerHTML = availablePackets.map(p => `
-        <div class="dash-packet-row">
-          <div>
-            <strong>${p.title}</strong>
-            <div class="muted-text">${p.subtitle || ''}</div>
+      listEl.innerHTML = availablePackets.map(p => {
+        const qLen = p.questionCount || (p.questions ? p.questions.length : 0);
+        const pDur = getEffectivePacketDurationMinutes(p);
+        return `
+          <div class="dash-packet-row">
+            <div>
+              <strong>${p.title}</strong>
+              <div class="muted-text">Token: <strong>${p.token || '-'}</strong> → Kelas ${p.targetClass || '6 SD'}</div>
+            </div>
+            <span class="tag-mini">${qLen} Soal • ${pDur}m</span>
           </div>
-          <span class="tag-mini">${p.questionCount} Soal • ${p.duration}m</span>
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
   }
 }
@@ -732,8 +1226,13 @@ function generateRandomToken() {
 }
 
 function createEmptyQuestion() {
+  const lastQuestion = adminQuestions.length > 0 ? adminQuestions[adminQuestions.length - 1] : null;
+  const inheritedSubject = lastQuestion ? lastQuestion.subject : (adminSubjects[0] || 'Umum');
+
   return {
     type: 'single',
+    subject: inheritedSubject,
+    isHots: false,
     text: '',
     image: '',
     options: ['', '', '', '', ''],
@@ -761,6 +1260,11 @@ function deleteAdminQuestion(idx) {
   renderAdminQuestions();
 }
 
+function toggleAdminQuestionHots(idx) {
+  adminQuestions[idx].isHots = !adminQuestions[idx].isHots;
+  renderAdminQuestions();
+}
+
 function renderAdminQuestions() {
   const container = document.getElementById('adminQuestionsContainer');
   const optCount = parseInt(document.getElementById('admOptionCount').value) || 4;
@@ -773,6 +1277,12 @@ function renderAdminQuestions() {
   adminQuestions.forEach((q, idx) => {
     const item = document.createElement('div');
     item.className = 'admin-q-item';
+
+    const activeSub = q.subject || adminSubjects[0] || 'Umum';
+    const subjectListForSelect = adminSubjects.includes(activeSub) ? adminSubjects : [activeSub, ...adminSubjects];
+    const subjectOptionsHtml = subjectListForSelect.map(sub =>
+      `<option value="${sub}" ${activeSub === sub ? 'selected' : ''}>${sub}</option>`
+    ).join('');
 
     let answerSectionHtml = '';
 
@@ -843,7 +1353,13 @@ function renderAdminQuestions() {
         <button type="button" class="btn-del-q" onclick="deleteAdminQuestion(${idx})">Hapus Nomor</button>
       </div>
 
-      <div class="form-row">
+      <div class="form-row-4">
+        <div class="form-group">
+          <label>Section Mata Pelajaran</label>
+          <select onchange="adminQuestions[${idx}].subject = this.value">
+            ${subjectOptionsHtml}
+          </select>
+        </div>
         <div class="form-group">
           <label>Tipe Soal</label>
           <select onchange="changeAdminQType(${idx}, this.value)">
@@ -855,6 +1371,17 @@ function renderAdminQuestions() {
         <div class="form-group">
           <label>Bobot Poin</label>
           <input type="number" step="0.5" value="${q.points}" onchange="adminQuestions[${idx}].points = parseFloat(this.value) || 1" />
+        </div>
+        <div class="form-group">
+          <label>Level Soal</label>
+          <button
+            type="button"
+            class="btn-hots-field ${q.isHots ? 'active' : ''}"
+            onclick="toggleAdminQuestionHots(${idx})"
+          >
+            <span class="hots-check-box">${q.isHots ? '✓' : ''}</span>
+            <span>Soal HOTS</span>
+          </button>
         </div>
       </div>
 
@@ -966,42 +1493,49 @@ function handleAdminImageUpload(event, idx) {
 
 function buildPacketObject() {
   const title = document.getElementById('admTitle').value.trim() || 'Paket Tryout LBB';
-  const subtitle = document.getElementById('admSubtitle').value.trim() || `${adminQuestions.length} Soal`;
+  const targetClass = document.getElementById('admTargetClass').value || '6 SD';
+  const startTime = document.getElementById('admStartTime').value || '';
+  const endTime = document.getElementById('admEndTime').value || '';
   const duration = parseInt(document.getElementById('admDuration').value) || 60;
   const optionCount = parseInt(document.getElementById('admOptionCount').value) || 4;
-  const token = document.getElementById('admToken').value.trim().toUpperCase() || 'TRYOUT26';
+  const token = document.getElementById('admToken').value.trim().toUpperCase() || 'TRYOUT6A';
   const mcmaRule = document.getElementById('admMcmaRule').value;
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+
+  const uniqueSubjects = [...new Set(adminQuestions.map(q => q.subject || adminSubjects[0]))];
+  const subtitle = `${uniqueSubjects.join(' & ')} • ${adminQuestions.length} Soal`;
 
   return {
     fileName: `${slug || 'paket-tryout'}.json`,
     packetObj: {
       title,
       subtitle,
+      targetClass,
+      startTime,
+      endTime,
       duration,
       optionCount,
       token,
       mcmaRule,
+      subjects: uniqueSubjects,
+      questionCount: adminQuestions.length,
       questions: adminQuestions.map(q => {
-        if (q.type === 'category') {
-          return {
-            type: 'category',
-            text: q.text,
-            image: q.image,
-            categories: q.categories,
-            statements: q.statements,
-            answer: q.answer,
-            points: q.points
-          };
-        }
-        return {
+        const base = {
           type: q.type,
+          subject: q.subject || adminSubjects[0],
+          isHots: !!q.isHots,
           text: q.text,
           image: q.image,
-          options: q.options.slice(0, optionCount),
           answer: q.answer,
           points: q.points
         };
+        if (q.type === 'category') {
+          base.categories = q.categories;
+          base.statements = q.statements;
+        } else {
+          base.options = q.options.slice(0, optionCount);
+        }
+        return base;
       })
     }
   };
@@ -1022,57 +1556,36 @@ function exportPacketJson() {
   a.download = fileName;
   a.click();
   URL.revokeObjectURL(url);
-
-  const btn = document.getElementById('btnDownloadPacketLocal');
-  if (btn && !btn.dataset.animating) {
-    btn.dataset.animating = '1';
-    const oriHtml = btn.innerHTML;
-    btn.classList.add('btn-success-state');
-    btn.innerHTML = `<i data-lucide="check"></i> Downloaded`;
-    refreshIcons();
-
-    setTimeout(() => {
-      btn.classList.remove('btn-success-state');
-      btn.innerHTML = oriHtml;
-      delete btn.dataset.animating;
-      refreshIcons();
-    }, 3000);
-  }
 }
 
-async function sendPacketToAdminDrive() {
-  const scriptUrl = DEFAULT_GOOGLE_SCRIPT_URL;
-  if (!scriptUrl || scriptUrl.includes('PASTE_URL')) {
-    alert('URL Google Apps Script belum dipasang di js/app.js.');
-    return;
-  }
-
+async function publishPacketDirectlyToWeb() {
   if (adminQuestions.length === 0) {
     alert('Tambahkan minimal 1 soal terlebih dahulu.');
     return;
   }
 
   const { fileName, packetObj } = buildPacketObject();
-  const btn = document.getElementById('btnSendPacketCloud');
+  const btn = document.getElementById('btnPublishDirectWeb');
   if (!btn || btn.dataset.animating) return;
 
   btn.dataset.animating = '1';
   const oriHtml = btn.innerHTML;
   btn.disabled = true;
-  btn.innerText = 'Mengirim...';
+  btn.innerText = 'Menerapkan ke Web CBT...';
 
   const payloadObj = {
-    action: 'upload_packet',
+    action: 'publish_packet_web',
     packetTitle: packetObj.title,
+    targetClass: packetObj.targetClass,
     questionCount: adminQuestions.length,
     fileName: fileName,
-    content: JSON.stringify(packetObj, null, 2)
+    packetData: packetObj
   };
 
   try {
     const form = document.createElement('form');
     form.method = 'POST';
-    form.action = scriptUrl;
+    form.action = DEFAULT_GOOGLE_SCRIPT_URL;
     form.target = 'hiddenFrame';
     form.style.display = 'none';
 
@@ -1085,27 +1598,25 @@ async function sendPacketToAdminDrive() {
     document.body.appendChild(form);
     form.submit();
 
-    setTimeout(() => {
-      form.remove();
-    }, 1000);
+    setTimeout(() => form.remove(), 1000);
 
     btn.classList.add('btn-success-state');
-    btn.innerHTML = `<i data-lucide="check-circle"></i> Terkirim!`;
+    btn.innerHTML = `<i data-lucide="check-circle"></i> Aktif di Web CBT!`;
     refreshIcons();
 
     setTimeout(() => {
+      loadAllAvailablePackets();
       btn.classList.remove('btn-success-state');
       btn.disabled = false;
       btn.innerHTML = oriHtml;
       delete btn.dataset.animating;
       refreshIcons();
-    }, 3000);
+    }, 2500);
   } catch (err) {
     btn.disabled = false;
     btn.innerHTML = oriHtml;
     delete btn.dataset.animating;
-    refreshIcons();
-    alert('Gagal mengirim ke Google Drive. Gunakan tombol Download Cadangan (.JSON) di bawahnya.');
+    alert('Gagal mengirim ke server. Gunakan tombol Download Cadangan (.JSON).');
   }
 }
 
@@ -1118,14 +1629,21 @@ function importPacketJson(event) {
     try {
       const data = JSON.parse(e.target.result);
       document.getElementById('admTitle').value = data.title || '';
-      document.getElementById('admSubtitle').value = data.subtitle || '';
+      document.getElementById('admTargetClass').value = ALLOWED_CLASSES.includes(data.targetClass) ? data.targetClass : '6 SD';
+      document.getElementById('admStartTime').value = data.startTime || '';
+      document.getElementById('admEndTime').value = data.endTime || '';
       document.getElementById('admDuration').value = data.duration || 60;
       document.getElementById('admOptionCount').value = data.optionCount || 4;
-      document.getElementById('admToken').value = data.token || 'TRYOUT26';
+      document.getElementById('admToken').value = data.token || 'TRYOUT6A';
       document.getElementById('admMcmaRule').value = data.mcmaRule || 'all_or_nothing';
+
+      adminSubjects = (data.subjects && data.subjects.length) ? data.subjects : ['Umum'];
+      renderAdminSubjectChips();
 
       adminQuestions = (data.questions || []).map(q => ({
         type: q.type || 'single',
+        subject: q.subject || adminSubjects[0],
+        isHots: !!q.isHots,
         text: q.text || '',
         image: q.image || '',
         options: q.options || ['', '', '', '', ''],
@@ -1145,16 +1663,74 @@ function importPacketJson(event) {
   reader.readAsText(file);
 }
 
-// ==================== 5. REKAP NILAI & EKSPOR EXCEL (.CSV) ====================
+// ==================== 5. MONITORING & REMOTE UNLOCK ADMIN ====================
+async function fetchLockedStudents() {
+  const tbody = document.getElementById('lockedStudentsTableBody');
+  const badge = document.getElementById('sideLockedCountBadge');
+  if (!tbody) return;
+
+  tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px;">Memeriksa status keamanan peserta...</td></tr>`;
+
+  try {
+    const res = await fetch(`${DEFAULT_GOOGLE_SCRIPT_URL}?action=get_locked_students&t=${Date.now()}`);
+    const data = await res.json();
+    const list = (data.status === 'ok' && Array.isArray(data.locks)) ? data.locks : [];
+
+    const activeLocks = list.filter(item => item.lockStatus === 'LOCKED');
+    if (badge) badge.innerText = activeLocks.length;
+
+    if (list.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:22px; color:var(--text-muted);">Belum ada pelanggaran keluar tab / layar terkunci.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = list.map(item => {
+      const isLocked = item.lockStatus === 'LOCKED';
+      const statusHtml = isLocked
+        ? `<span class="tab-badge-warn">TERKUNCI</span>`
+        : `<span class="tab-badge-ok">DIBUKA</span>`;
+      const actionHtml = isLocked
+        ? `<button type="button" class="btn-primary-sm" onclick="remoteUnlockStudent('${item.sessionId}')">Buka Kunci</button>`
+        : `<span class="muted-text">Selesai</span>`;
+
+      return `
+        <tr>
+          <td>${item.timestamp}</td>
+          <td><strong>${item.studentName}</strong></td>
+          <td>${item.stuClass} • ${item.school}</td>
+          <td>${item.packetTitle}</td>
+          <td><strong style="color:#dc2626;">${item.violations}x</strong></td>
+          <td>${statusHtml}</td>
+          <td>${actionHtml}</td>
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px; color:var(--primary);">Gagal memuat monitoring. Pastikan Apps Script mendukung action=get_locked_students.</td></tr>`;
+  }
+}
+
+async function remoteUnlockStudent(sessionId) {
+  try {
+    await fetch(DEFAULT_GOOGLE_SCRIPT_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'remote_unlock',
+        sessionId: sessionId
+      })
+    });
+    setTimeout(() => fetchLockedStudents(), 1000);
+  } catch (_) {
+    alert('Gagal mengirim sinyal buka kunci.');
+  }
+}
+
+// ==================== 6. REKAP NILAI, PERINGKAT OTOMATIS & EKSPOR EXCEL ====================
 async function fetchRecapFromSheets() {
-  const scriptUrl = DEFAULT_GOOGLE_SCRIPT_URL;
   const btn = document.getElementById('btnFetchRecap');
   const tbody = document.getElementById('recapTableBody');
-
-  if (!scriptUrl || scriptUrl.includes('PASTE_URL')) {
-    alert('URL Google Apps Script belum dipasang di js/app.js.');
-    return;
-  }
 
   const oriHtml = btn ? btn.innerHTML : '';
   if (btn) {
@@ -1162,11 +1738,11 @@ async function fetchRecapFromSheets() {
     btn.innerText = 'Memuat...';
   }
   if (tbody) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:20px;">Mengambil data nilai dari Google Sheets...</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:20px;">Mengambil data nilai dari Google Sheets...</td></tr>`;
   }
 
   try {
-    const res = await fetch(`${scriptUrl}?action=get_results&t=${Date.now()}`);
+    const res = await fetch(`${DEFAULT_GOOGLE_SCRIPT_URL}?action=get_results&t=${Date.now()}`);
     const data = await res.json();
 
     if (data.status === 'ok' && Array.isArray(data.rows)) {
@@ -1178,7 +1754,7 @@ async function fetchRecapFromSheets() {
     }
   } catch (err) {
     if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:20px; color:var(--primary);">Gagal memuat data. Pastikan Google Apps Script sudah di-deploy ulang dengan akses "Anyone".</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:20px; color:var(--primary);">Gagal memuat data. Pastikan Google Apps Script sudah di-deploy dengan akses "Anyone".</td></tr>`;
     }
   } finally {
     if (btn) {
@@ -1219,8 +1795,17 @@ function applyRecapFilters() {
     return true;
   });
 
+  // Tie-breaker Ranking LBB Cendekia: Skor Akhir DESC -> Benar HOTS DESC -> Waktu Pengerjaan Tercepat ASC
   if (sortBy === 'score_desc') {
-    filteredRecapRows.sort((a, b) => b.score - a.score);
+    filteredRecapRows.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const hotsA = parseInt(a.hotsCorrect) || 0;
+      const hotsB = parseInt(b.hotsCorrect) || 0;
+      if (hotsB !== hotsA) return hotsB - hotsA;
+      const durA = parseInt(a.durationSeconds) || 999999;
+      const durB = parseInt(b.durationSeconds) || 999999;
+      return durA - durB;
+    });
   } else if (sortBy === 'name_asc') {
     filteredRecapRows.sort((a, b) => a.name.localeCompare(b.name));
   } else if (sortBy === 'class_asc') {
@@ -1247,13 +1832,13 @@ function renderRecapTable() {
 
   if (!tbody) return;
   if (count === 0) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:20px; color:var(--text-muted);">Tidak ada data yang sesuai filter.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:20px; color:var(--text-muted);">Tidak ada data yang sesuai filter.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = filteredRecapRows.map((r, i) => {
     const tabBadge = r.tabSwitches > 0
-      ? `<span class="tab-badge-warn">${r.tabSwitches}x Keluar</span>`
+      ? `<span class="tab-badge-warn">${r.tabSwitches}x Terkunci</span>`
       : `<span class="tab-badge-ok">Aman (0x)</span>`;
 
     return `
@@ -1264,8 +1849,10 @@ function renderRecapTable() {
         <td>${r.name}</td>
         <td>${r.school}</td>
         <td>${r.stuClass}</td>
-        <td><strong style="color:var(--primary);">${r.score}</strong> / ${r.maxScore}</td>
+        <td><strong style="color:var(--primary);">${r.score}</strong></td>
         <td>${r.correctCount}</td>
+        <td>${r.hotsScore || '-'}</td>
+        <td>${r.durationFormatted || '-'}</td>
         <td>${tabBadge}</td>
       </tr>
     `;
@@ -1279,16 +1866,19 @@ function exportRecapToExcelCsv() {
   }
 
   const headers = [
-    'No',
+    'Peringkat / No',
     'Waktu Selesai',
     'Paket Ujian',
     'Nama Siswa',
     'Asal Sekolah',
     'Kelas / No Peserta',
-    'Skor Akhir',
-    'Skor Maksimal',
+    'Skor Akhir (Skala 100)',
+    'Poin Mentah',
     'Jumlah Benar',
-    'Keluar Tab (x)',
+    'Capaian HOTS',
+    'Rincian Nilai Mapel',
+    'Durasi Pengerjaan',
+    'Pelanggaran Layar (x)',
     'Rincian Jawaban'
   ];
 
@@ -1304,8 +1894,11 @@ function exportRecapToExcelCsv() {
       r.school,
       r.stuClass,
       String(r.score).replace('.', ','),
-      r.maxScore,
+      r.rawPoints || r.maxScore,
       r.correctCount,
+      r.hotsScore || '-',
+      r.subjectBreakdown || '-',
+      r.durationFormatted || '-',
       r.tabSwitches,
       r.rawAnswers
     ].map(escapeCsv).join(';'))
@@ -1326,6 +1919,7 @@ function exportRecapToExcelCsv() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  loadPacketsManifest();
+  loadAllAvailablePackets();
+  renderProctorPinReminder();
   refreshIcons();
 });
