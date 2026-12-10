@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@latest"></script>
 
-  <link rel="stylesheet" href="css/style.css?v=19" />
+  <link rel="stylesheet" href="css/style.css?v=30" />
 </head>
 <body>
 
@@ -64,43 +64,54 @@
             </button>
           </div>
 
-          <!-- MODE 1: FORM PESERTA UJIAN (IDENTITAS + TOKEN PENENTU KELAS) -->
+          <!-- MODE 1: FORM PESERTA UJIAN -->
           <div id="studentLoginPane">
             <div id="studentIdentityStep">
-              
-              <h2 class="form-card-title">Masukkan Identitas Peserta</h2>
-              <p class="form-card-subtitle">Isi identitas peserta dan masukkan token untuk membuka paket soal kelasmu</p>
+              <div class="form-top-icon">
+                <i data-lucide="key-round"></i>
+              </div>
+
+              <h2 class="form-card-title">Masukkan Identitas</h2>
+              <p class="form-card-subtitle">Isi identitas peserta ujian</p>
 
               <form id="directExamLoginForm" onsubmit="handleTokenRoutingLogin(event)">
                 <div class="form-group">
-                  <label for="stuName">Nama Lengkap Siswa</label>
-                  <input type="text" id="stuName" placeholder="Muhammad Al Durro" required autocomplete="off" />
+                  <label for="stuName">Nama Lengkap</label>
+                  <input type="text" id="stuName" placeholder=" " required autocomplete="off" />
                 </div>
 
                 <div class="form-row">
                   <div class="form-group">
                     <label for="stuSchool">Asal Sekolah</label>
-                    <input type="text" id="stuSchool" placeholder="SD 01 / SMP 01" required autocomplete="off" />
+                    <input type="text" id="stuSchool" placeholder=" " required autocomplete="off" />
                   </div>
                   <div class="form-group">
-                    <label for="stuClassDetail">Kelas / No. Peserta</label>
-                    <input type="text" id="stuClassDetail" placeholder="9 / 000001" required autocomplete="off" />
+                    <label for="stuClassLevel">Kelas</label>
+                    <input type="text" id="stuClassLevel" placeholder=" " required autocomplete="off" />
                   </div>
                 </div>
 
-                <div class="form-group">
-                  <label for="stuToken">Token Ujian (Dari Pengawas)</label>
-                  <input
-                    type="text"
-                    id="stuToken" 
-                    class="token-input-box"
-                    placeholder="KETIK TOKEN KELAS"
-                    required
-                    autocomplete="off"
-                    style="text-transform:uppercase;"
-                  />
-                  <small id="tokenErrorMsg" class="error-text hidden">Token ujian tidak ditemukan. Periksa kembali dari pengawas.</small>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="stuParticipantNo">Kelas/ Sesi/ No. Peserta</label>
+                    <input type="text" id="stuParticipantNo" placeholder=" " autocomplete="off" />
+                  </div>
+                  <div class="form-group">
+                    <label for="stuToken">Token Ujian</label>
+                    <input
+                      type="text"
+                      id="stuToken"
+                      class="token-input-box"
+                      maxlength="8"
+                      placeholder="••••••"
+                      required
+                      autocomplete="off"
+                      style="text-transform:uppercase;"
+                    />
+                  </div>
                 </div>
+
+                <small id="tokenErrorMsg" class="error-text hidden" style="margin-bottom:8px; text-align:center;">Token ujian tidak ditemukan. Periksa kembali dari pengawas.</small>
 
                 <button type="submit" id="btnVerifyTokenSubmit" class="btn-primary full-width btn-lg btn-submit-gradient">
                   Masuk
@@ -135,7 +146,7 @@
             </div>
 
             <h2 class="form-card-title">Portal Admin</h2>
-            <p class="form-card-subtitle">Masukkan 6 digit PIN untuk menyusun soal, jadwal, monitoring & rekap nilai</p>
+            <p class="form-card-subtitle">Masukkan 6 digit PIN</p>
 
             <form onsubmit="submitAdminAuth(event)" style="margin-top: 18px;">
               <div class="form-group">
@@ -179,7 +190,6 @@
       </div>
     </header>
 
-    <!-- Navigasi Multi-Section Mata Pelajaran -->
     <div id="examSectionsBar" class="exam-sections-bar hidden"></div>
 
     <div class="exam-toolbar">
@@ -187,10 +197,9 @@
       <span class="progress-pill" id="answeredCountBadge">0 / 0 Terjawab</span>
     </div>
 
-    <!-- Banner Peringatan Pindah Tab (Anti-Cheating) -->
     <div id="tabWarningBanner" class="tab-warning-banner hidden">
       <i data-lucide="alert-triangle"></i>
-      <span id="tabWarningText">Peringatan: Terdeteksi meninggalkan halaman ujian (1x).</span>
+      <span id="tabWarningText">Layar ujian telah dibuka kembali. Silakan lanjutkan pengerjaan.</span>
     </div>
 
     <section id="cbtViewArea" class="exam-body">
@@ -228,7 +237,7 @@
           Selanjutnya <i data-lucide="chevron-right"></i>
         </button>
         <button type="button" id="btnFinishExam" class="btn-primary btn-finish-green" onclick="openConfirmSubmitModal()">
-          Selesai & Kirim Jawaban
+          Selesai &amp; Kirim Jawaban
         </button>
       </div>
 
@@ -239,7 +248,6 @@
             <span><i class="dot answered"></i> Dijawab</span>
             <span><i class="dot doubt"></i> Ragu</span>
             <span><i class="dot empty"></i> Kosong</span>
-            <span><i class="dot hots"></i> HOTS</span>
           </div>
         </div>
         <div id="questionNumberGrid" class="number-grid"></div>
@@ -267,46 +275,39 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL SCREEN LOCK ANTI-CURANG (DUAL UNLOCK) ==================== -->
+  <!-- ==================== MODAL SCREEN LOCK SIMPEL (DUAL UNLOCK) ==================== -->
   <div id="screenLockModal" class="screen-lock-overlay hidden">
     <div class="screen-lock-card">
       <div class="lock-pulse-icon">
         <i data-lucide="shield-alert"></i>
       </div>
-      <span class="lock-pill-tag">SISTEM KEAMANAN UJIAN AKTIF</span>
-      <h2>Layar Ujian Terkunci!</h2>
+      <h2>Layar Ujian Terkunci</h2>
       <p class="lock-desc" id="lockReasonText">
-        Kamu terdeteksi meninggalkan layar ujian atau membuka aplikasi/tab lain. Sesi ujian dibekukan sementara dan otomatis dilaporkan ke pengawas.
+        Sesi ujian dijeda sementara. Hubungi pengawas atau tunggu Admin membuka kunci.
       </p>
 
-      <div class="lock-meta-box">
-        <div><span>Peserta:</span> <strong id="lockStudentLabel">-</strong></div>
-        <div><span>Pelanggaran Ke:</span> <strong id="lockCountLabel" style="color:#dc2626;">1x</strong></div>
-        <div><span>Status Cloud:</span> <strong id="lockRemoteStatus">Menunggu izin pengawas...</strong></div>
-      </div>
-
       <form onsubmit="attemptPinUnlock(event)" class="lock-unlock-form">
-        <label for="supervisorUnlockPin">Buka Kunci di Tempat (PIN Pengawas / Admin)</label>
+        <label for="supervisorUnlockPin">Kode Buka Kunci Pengawas</label>
         <div class="lock-pin-row">
           <input
             type="password"
             id="supervisorUnlockPin"
-            maxlength="6"
+            maxlength="10"
             placeholder="••••••"
             autocomplete="off"
           />
           <button type="submit" class="btn-primary">Buka Kunci</button>
         </div>
-        <small id="unlockPinError" class="error-text hidden">PIN Pengawas salah!</small>
+        <small id="unlockPinError" class="error-text hidden">Kode buka kunci tidak sesuai.</small>
       </form>
 
       <button type="button" class="btn-outline full-width" style="margin-top:10px;" onclick="checkRemoteUnlockManual()">
-        <i data-lucide="refresh-cw"></i> Cek Izin Buka Kunci Jarak Jauh dari Admin
+        <i data-lucide="refresh-cw"></i> Refresh
       </button>
     </div>
   </div>
 
-  <!-- ==================== 3. LAYAR HASIL & SKOR OTOMATIS ==================== -->
+  <!-- ==================== 3. LAYAR HASIL & REKAP STATUS SOAL ==================== -->
   <section id="resultScreen" class="screen hidden">
     <div class="container result-container">
       <div class="card result-hero-card">
@@ -317,32 +318,33 @@
         <p id="resStudentName" class="res-name">Nama Siswa</p>
         <p id="resStudentMeta" class="muted-text" style="margin-bottom:16px;">Sekolah • Kelas</p>
 
-        <div class="score-circle-box" style="margin-bottom:0;">
-          <span class="score-label">SKOR AKHIR (RATA-RATA / TOTAL)</span>
-          <div class="score-big" id="resTotalScore">0</div>
-          <span class="score-sub" id="resMaxScore">dari 100 poin</span>
+        <div id="resScoreSection" class="hidden">
+          <div class="score-circle-box" style="margin-bottom:14px;">
+            <span class="score-label">SKOR AKHIR (RATA-RATA / TOTAL)</span>
+            <div class="score-big" id="resTotalScore">0</div>
+            <span class="score-sub" id="resMaxScore">dari 100 poin</span>
+          </div>
+          <div class="res-stats-row">
+            <div>
+              <strong id="resAnswered">0</strong>
+              <span>Terjawab</span>
+            </div>
+            <div>
+              <strong id="resCorrect">0</strong>
+              <span>Benar</span>
+            </div>
+            <div>
+              <strong id="resDurationUsed">00:00</strong>
+              <span>Waktu Kerja</span>
+            </div>
+          </div>
+          <div id="resSectionBreakdown" class="res-breakdown-box hidden"></div>
         </div>
-      </div>
 
-      <div class="card">
-        <h3>Ringkasan & Statistik Pengerjaan</h3>
-        <div class="res-stats-row">
-          <div>
-            <strong id="resAnswered">0</strong>
-            <span>Terjawab</span>
-          </div>
-          <div>
-            <strong id="resCorrect">0</strong>
-            <span>Benar</span>
-          </div>
-          <div>
-            <strong id="resDurationUsed">00:00</strong>
-            <span>Waktu Kerja</span>
-          </div>
+        <div id="resChecklistSection">
+          <div id="resChecklistSummary" class="res-checklist-summary"></div>
+          <div id="resQuestionChecklist" class="res-question-checklist"></div>
         </div>
-
-        <!-- Rincian Nilai Per Mata Pelajaran (Skala 100) & Capaian HOTS -->
-        <div id="resSectionBreakdown" class="res-breakdown-box hidden"></div>
 
         <button type="button" id="btnRetrySync" class="btn-outline full-width hidden" style="margin-top:12px;" onclick="retrySendToGoogleSheets()">
           <i data-lucide="refresh-cw"></i> Kirim Ulang ke Google Sheets
@@ -355,7 +357,7 @@
     </div>
   </section>
 
-  <!-- ==================== 4. PANEL ADMIN 2-CARD SIDEBAR WORKSPACE ==================== -->
+  <!-- ==================== 4. PANEL ADMIN CONTROL PANEL LENGKAP ==================== -->
   <section id="adminScreen" class="screen hidden">
     <div class="admin-split-wrapper">
       <div class="admin-split-grid">
@@ -367,32 +369,43 @@
               <i data-lucide="shield-check"></i>
             </div>
             <div>
-              <span class="admin-role-tag">ADMIN PANEL</span>
-              <h2>CBT Platform</h2>
+              <span class="admin-role-tag">CONTROL PANEL</span>
+              <h2>E-Cendekia CBT</h2>
             </div>
           </div>
 
+          <!-- Jam Live Admin -->
+          <div class="admin-live-clock-box">
+            <div class="live-clock-time" id="adminLiveClock">00:00:00</div>
+            <div class="live-clock-date" id="adminLiveDate">Memuat tanggal...</div>
+          </div>
+
           <nav class="admin-nav-menu" aria-label="Menu Admin">
-            <button type="button" class="admin-nav-item active" data-tab="recap" onclick="switchAdminTab('recap')">
+            <button type="button" class="admin-nav-item active" data-tab="dashboard" onclick="switchAdminTab('dashboard')">
               <i data-lucide="layout-dashboard"></i>
               <span>Dashboard</span>
+            </button>
+
+            <button type="button" class="admin-nav-item" data-tab="recap" onclick="switchAdminTab('recap')">
+              <i data-lucide="award"></i>
+              <span>Nilai &amp; Peringkat</span>
+              <span class="nav-count-badge" id="sideRecapCountBadge">0</span>
             </button>
 
             <!-- Folder / Menu Induk: Soal -->
             <div class="admin-nav-group" id="adminSoalFolderGroup">
               <button type="button" class="admin-nav-item admin-folder-trigger" id="btnToggleSoalFolder" onclick="toggleAdminSoalFolder()">
                 <i data-lucide="folder-plus"></i>
-                <span>Soal</span>
+                <span>Soal &amp; Token</span>
                 <i data-lucide="chevron-down" class="folder-chevron"></i>
               </button>
 
-              <!-- Submenu Terurut (1, 2, 3) -->
               <div id="adminSoalSubmenu" class="admin-submenu hidden">
                 <button type="button" class="admin-nav-item admin-sub-item" data-tab="settings" onclick="switchAdminTab('settings')">
-                  <span>1. Setting Paket Soal</span>
+                  <span>1. Setting Paket &amp; Token</span>
                 </button>
                 <button type="button" class="admin-nav-item admin-sub-item" data-tab="questions" onclick="switchAdminTab('questions')">
-                  <span>2. Input Soal &amp; Jawaban</span>
+                  <span>2. Input Soal &amp; Kunci</span>
                   <span class="nav-count-badge" id="sideQCountBadge">0</span>
                 </button>
                 <button type="button" class="admin-nav-item admin-sub-item" data-tab="publish" onclick="switchAdminTab('publish')">
@@ -415,85 +428,141 @@
           </div>
         </aside>
 
-        <!-- KOLOM KANAN: TUMPUKAN KARTU KERJA ADMIN -->
+        <!-- KOLOM KANAN: WORKSPACE ADMIN -->
         <div class="admin-right-stack">
 
-          <!-- TAB 1: DASHBOARD & NILAI (REKAPITULASI + PAKET TERPUBLIKASI) -->
-          <div id="adminTab-recap" class="admin-tab-pane">
-            <!-- Box 1: Rekapitulasi Nilai & Ekspor Excel -->
-            <div class="split-card admin-workspace-card">
-              <div class="admin-pane-header">
-                <div>
-                  <h3>Rekapitulasi Nilai &amp; Ekspor Excel</h3>
-                  <p class="muted-text">Tarik data hasil ujian dari Google Sheets, filter berdasarkan paket/kelas/sekolah, lalu unduh Excel.</p>
-                </div>
-                <div class="admin-add-btns">
-                  <button type="button" id="btnFetchRecap" class="btn-primary-sm" onclick="fetchRecapFromSheets()">
-                    <i data-lucide="refresh-cw"></i> Tarik Data Nilai
-                  </button>
-                  <button type="button" class="btn-outline-sm" onclick="exportRecapToExcelCsv()">
-                    <i data-lucide="file-spreadsheet"></i> Unduh Excel (.CSV)
-                  </button>
+          <!-- TAB 0: DASHBOARD UTAMA -->
+          <div id="adminTab-dashboard" class="admin-tab-pane">
+
+            <!-- 6 Kartu Metrik Operasional & Diagnosa Admin -->
+            <div class="metric-cards-grid">
+              <div class="metric-tile tile-cyan" onclick="switchAdminTab('monitoring')" title="Klik untuk membuka Monitoring & Unlock">
+                <div class="metric-tile-icon"><i data-lucide="lock"></i></div>
+                <div class="metric-tile-body">
+                  <span class="metric-tile-label">LAYAR TERKUNCI</span>
+                  <strong class="metric-tile-val" id="dashMetricLocked">0</strong>
+                  <span class="metric-tile-sub" id="dashMetricLockedSub">Semua peserta aman</span>
                 </div>
               </div>
 
-              <div class="recap-filter-bar">
-                <select id="filterRecapPacket" onchange="applyRecapFilters()">
-                  <option value="">Semua Paket Ujian</option>
-                </select>
-                <select id="filterRecapSchool" onchange="applyRecapFilters()">
-                  <option value="">Semua Asal Sekolah</option>
-                </select>
-                <select id="filterRecapClass" onchange="applyRecapFilters()">
-                  <option value="">Semua Kelas</option>
-                </select>
-                <select id="sortRecapBy" onchange="applyRecapFilters()">
-                  <option value="newest">Urutkan: Terbaru</option>
-                  <option value="score_desc">Peringkat (Skor + HOTS + Waktu)</option>
-                  <option value="name_asc">Nama Siswa (A–Z)</option>
-                  <option value="class_asc">Kelas &amp; Nama</option>
-                </select>
+              <div class="metric-tile tile-blue" onclick="refreshAllDashboardData()" title="Klik untuk menyegarkan pantauan sesi aktif">
+                <div class="metric-tile-icon"><i data-lucide="activity"></i></div>
+                <div class="metric-tile-body">
+                  <span class="metric-tile-label">SEDANG MENGERJAKAN</span>
+                  <strong class="metric-tile-val" id="dashMetricInProgress">0</strong>
+                  <span class="metric-tile-sub" id="dashMetricInProgressSub">Peserta aktif di sesi</span>
+                </div>
               </div>
 
-              <div class="recap-summary-strip">
-                <span id="recapCountLabel">Menampilkan 0 data siswa</span>
-                <span id="recapAvgLabel">Rata-rata Skor: 0</span>
+              <div class="metric-tile tile-green" onclick="switchAdminTab('recap')" title="Klik untuk lihat Rekap Nilai">
+                <div class="metric-tile-icon"><i data-lucide="check-square"></i></div>
+                <div class="metric-tile-body">
+                  <span class="metric-tile-label">UJIAN SELESAI</span>
+                  <strong class="metric-tile-val" id="dashMetricCompleted">0</strong>
+                  <span class="metric-tile-sub" id="dashMetricCompletedSub">Rata-rata durasi: -</span>
+                </div>
               </div>
 
-              <div class="recap-table-wrap">
-                <table class="recap-table">
-                  <thead>
-                    <tr>
-                      <th>No</th>
-                      <th>Waktu</th>
-                      <th>Paket Ujian</th>
-                      <th>Nama Siswa</th>
-                      <th>Sekolah</th>
-                      <th>Kelas</th>
-                      <th>Skor</th>
-                      <th>Benar</th>
-                      <th>HOTS</th>
-                      <th>Durasi</th>
-                      <th>Pelanggaran</th>
-                    </tr>
-                  </thead>
-                  <tbody id="recapTableBody">
-                    <tr>
-                      <td colspan="11" style="text-align:center; padding:24px; color:var(--text-muted);">
-                        Klik tombol <strong>Tarik Data Nilai</strong> untuk memuat data terbaru dari Google Sheets.
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+              <div class="metric-tile tile-amber" onclick="filterRecapByPassingGrade()" title="Klik untuk melihat peringkat nilai tertinggi">
+                <div class="metric-tile-icon"><i data-lucide="target"></i></div>
+                <div class="metric-tile-body">
+                  <span class="metric-tile-label">TUNTAS KKM (≥ 75)</span>
+                  <strong class="metric-tile-val" id="dashMetricPassRate">0%</strong>
+                  <span class="metric-tile-sub" id="dashMetricAvgSub">Rata-rata skor: 0</span>
+                </div>
+              </div>
+
+              <div class="metric-tile tile-red" onclick="inspectDraftReadiness()" title="Klik untuk cek kelengkapan soal draft">
+                <div class="metric-tile-icon"><i data-lucide="clipboard-check"></i></div>
+                <div class="metric-tile-body">
+                  <span class="metric-tile-label">KESIAPAN DRAFT SOAL</span>
+                  <strong class="metric-tile-val" id="dashDraftReadiness">0%</strong>
+                  <span class="metric-tile-sub" id="dashDraftReadinessSub">0 soal • 0 HOTS</span>
+                </div>
+              </div>
+
+              <div class="metric-tile tile-purple" onclick="scrollToPublishedPackets()" title="Klik untuk melihat daftar token terpublikasi">
+                <div class="metric-tile-icon"><i data-lucide="radio"></i></div>
+                <div class="metric-tile-body">
+                  <span class="metric-tile-label">SESI TOKEN LIVE</span>
+                  <strong class="metric-tile-val" id="dashLiveTokensCount">0</strong>
+                  <span class="metric-tile-sub" id="dashLiveTokensSub">dari 0 paket terpasang</span>
+                </div>
               </div>
             </div>
 
-            <!-- Box 2: Paket Ujian Terpublikasi (Token & Kelas Aktif) -->
+            <!-- KALENDER SKALA BESAR + LEGENDA KETERANGAN DI SAMPING -->
+            <div class="split-card admin-workspace-card dashboard-calendar-full-card">
+              <div class="cal-header-bar">
+                <div>
+                  <h3 id="calMonthYearTitle">Kalender Jadwal Ujian</h3>
+                  <p class="muted-text" style="font-size:0.8rem;">Penanda dot berwarna menunjukkan sesi ujian terjadwal. Klik tanggal untuk menyaring keterangan sesi.</p>
+                </div>
+                <div class="cal-nav-btns">
+                  <button type="button" class="btn-outline-sm" onclick="changeDashboardCalendarMonth(-1)" title="Bulan Sebelumnya">
+                    <i data-lucide="chevron-left"></i>
+                  </button>
+                  <button type="button" class="btn-outline-sm" onclick="resetDashboardCalendarToday()">Hari Ini</button>
+                  <button type="button" class="btn-outline-sm" onclick="changeDashboardCalendarMonth(1)" title="Bulan Berikutnya">
+                    <i data-lucide="chevron-right"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div class="calendar-legend-split">
+                <!-- Kiri: Grid Kalender Besar -->
+                <div class="calendar-main-area">
+                  <div class="cal-weekdays-row">
+                    <span>Min</span><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span>
+                  </div>
+                  <div id="dashboardCalendarGrid" class="cal-days-grid cal-days-grid-large"></div>
+                </div>
+
+                <!-- Kanan: Keterangan Warna & Sesi -->
+                <aside class="calendar-legend-sidebar">
+                  <div class="cal-legend-header">
+                    <strong>Keterangan Sesi</strong>
+                    <button type="button" id="btnResetCalDateFilter" class="btn-link-xs hidden" onclick="clearCalendarDateFilter()">Semua Bulan</button>
+                  </div>
+                  <p class="muted-text" id="calLegendSubtitle" style="font-size:0.75rem; margin-bottom:10px;">Jadwal sesi bulan ini:</p>
+                  <div id="dashboardCalendarLegendList" class="cal-legend-list">
+                    <p class="muted-text" style="font-size:0.78rem;">Belum ada sesi terjadwal.</p>
+                  </div>
+                </aside>
+              </div>
+            </div>
+
+            <!-- LOG AKTIVITAS PESERTA (MEMANJANG KE BAWAH + STATUS SEDANG MENGERJAKAN) -->
+            <div class="split-card admin-workspace-card dashboard-activity-full-card" style="margin-top: 20px;">
+              <div class="admin-pane-header" style="margin-bottom:12px; padding-bottom:10px;">
+                <div>
+                  <h3 style="font-size:1.05rem;">Log Aktivitas Peserta (Real-Time)</h3>
+                  <p class="muted-text" style="font-size:0.78rem;">Memantau peserta yang sedang mengerjakan, telah menyelesaikan ujian, maupun terkena kunci layar.</p>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <select id="filterActivityStatus" onchange="renderDashboardActivityFeed()" style="padding:6px 10px; font-size:0.78rem; width:auto;">
+                    <option value="ALL">Semua Aktivitas</option>
+                    <option value="ACTIVE">Sedang Mengerjakan</option>
+                    <option value="DONE">Selesai Ujian</option>
+                    <option value="LOCK">Layar Terkunci</option>
+                  </select>
+                  <button type="button" class="btn-outline-sm" onclick="refreshAllDashboardData()" title="Segarkan Semua Data">
+                    <i data-lucide="refresh-cw"></i> Segarkan
+                  </button>
+                </div>
+              </div>
+
+              <div id="dashboardActivityFeed" class="activity-feed-list activity-feed-tall">
+                <p class="muted-text" style="text-align:center; padding:20px;">Memuat aktivitas terbaru...</p>
+              </div>
+            </div>
+
+            <!-- Daftar Paket & Token Aktif (Dengan Tombol Download & Revisi) -->
             <div id="adminActivePacketsCard" class="split-card admin-workspace-card admin-packets-standalone-card" style="margin-top: 20px;">
               <div class="admin-pane-header" style="margin-bottom: 12px;">
                 <div>
                   <h3>Paket Ujian Terpublikasi (Token &amp; Kelas Aktif)</h3>
-                  <p class="muted-text">Daftar token &amp; paket yang aktif dipantau sistem:</p>
+                  <p class="muted-text">Daftar token &amp; paket yang aktif dipantau sistem. Gunakan tombol <strong>Revisi</strong> untuk mengedit atau <strong>Download</strong> untuk cadangan JSON:</p>
                 </div>
                 <button type="button" class="btn-outline-sm" onclick="loadAllAvailablePackets()">
                   <i data-lucide="refresh-cw"></i> Muat Ulang
@@ -505,7 +574,129 @@
             </div>
           </div>
 
-          <!-- TAB 2: PENGATURAN KELAS (5 SD – 12 SMA), TOKEN UNIK, JADWAL & MAPEL -->
+          <!-- TAB 1: NILAI & PERINGKAT (DENGAN SEARCH, SHOW ENTRIES, PAGINATION & PRINT) -->
+          <div id="adminTab-recap" class="admin-tab-pane split-card admin-workspace-card hidden">
+            <div class="admin-pane-header">
+              <div>
+                <h3>Rekapitulasi Nilai &amp; Peringkat</h3>
+                <p class="muted-text">Cari peserta, atur jumlah baris tampilan, cetak laporan nilai, atau unduh file Excel (.CSV).</p>
+              </div>
+              <div class="admin-add-btns">
+                <button type="button" class="btn-outline-sm" onclick="printRecapTable()">
+                  <i data-lucide="printer"></i> Print
+                </button>
+                <button type="button" class="btn-outline-sm" onclick="exportRecapToExcelCsv()">
+                  <i data-lucide="file-spreadsheet"></i> Download Excel
+                </button>
+                <button type="button" id="btnFetchRecap" class="btn-primary-sm" onclick="fetchRecapFromSheets()">
+                  <i data-lucide="refresh-cw"></i> Refresh
+                </button>
+                <button type="button" id="btnToggleDeleteRecapMode" class="btn-outline-sm btn-delete-icon-only" title="Pilih &amp; Hapus Data Nilai" onclick="toggleTableDeleteMode('recap')">
+                  <i data-lucide="trash-2"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- BAR PILIH SEMUA & HAPUS TERPILIH -->
+            <div id="deleteActionBar-recap" class="bulk-delete-bar hidden">
+              <label class="select-all-label">
+                <input type="checkbox" id="selectAll-recap" onchange="toggleSelectAllRows('recap', this.checked)" />
+                <span>Pilih Semua (<span id="selectedCount-recap">0</span> dipilih)</span>
+              </label>
+              <div class="bulk-delete-btns">
+                <button type="button" class="btn-danger-sm" onclick="deleteSelectedRows('recap')">
+                  <i data-lucide="trash-2"></i> Hapus Terpilih
+                </button>
+                <button type="button" class="btn-outline-sm" onclick="toggleTableDeleteMode('recap')">
+                  Batal
+                </button>
+              </div>
+            </div>
+
+            <!-- Filter Paket, Sekolah, Kelas, Urutan -->
+            <div class="recap-filter-bar">
+              <select id="filterRecapPacket" onchange="applyRecapFilters()">
+                <option value="">Semua Paket Ujian</option>
+              </select>
+              <select id="filterRecapSchool" onchange="applyRecapFilters()">
+                <option value="">Semua Asal Sekolah</option>
+              </select>
+              <select id="filterRecapClass" onchange="applyRecapFilters()">
+                <option value="">Semua Kelas</option>
+              </select>
+              <select id="sortRecapBy" onchange="applyRecapFilters()">
+                <option value="newest">Urutkan: Terbaru</option>
+                <option value="score_desc">Peringkat (Skor + HOTS + Waktu)</option>
+                <option value="name_asc">Nama Siswa (A–Z)</option>
+                <option value="class_asc">Kelas &amp; Nama</option>
+              </select>
+            </div>
+
+            <!-- Kontrol DataTables-style: Show Entries & Search Instan -->
+            <div class="table-controls-bar">
+              <div class="entries-control">
+                <span>Tampilkan</span>
+                <select id="recapPageSize" onchange="changeRecapPageSize()">
+                  <option value="10" selected>10</option>
+                  <option value="25">25</option>
+                  <option value="50">50</option>
+                  <option value="9999">Semua</option>
+                </select>
+                <span>entri</span>
+              </div>
+
+              <div class="search-control">
+                <i data-lucide="search"></i>
+                <input
+                  type="text"
+                  id="recapSearchInput"
+                  placeholder="Cari nama, sekolah, kelas..."
+                  oninput="handleRecapSearch()"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+
+            <div class="recap-summary-strip">
+              <span id="recapCountLabel">Menampilkan 0 data siswa</span>
+              <span id="recapAvgLabel">Rata-rata Skor: 0</span>
+            </div>
+
+            <div id="printableRecapArea" class="recap-table-wrap">
+              <table class="recap-table">
+                <thead id="recapTableHead">
+                  <tr>
+                    <th>No</th>
+                    <th>Waktu</th>
+                    <th>Paket Ujian</th>
+                    <th>Nama Siswa</th>
+                    <th>Sekolah</th>
+                    <th>Kelas</th>
+                    <th>Skor</th>
+                    <th>Benar</th>
+                    <th>HOTS</th>
+                    <th>Durasi</th>
+                    <th>Pelanggaran</th>
+                  </tr>
+                </thead>
+                <tbody id="recapTableBody">
+                  <tr>
+                    <td colspan="11" style="text-align:center; padding:24px; color:var(--text-muted);">
+                      Klik tombol <strong>Refresh</strong> untuk memuat data terbaru dari Google Sheets.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Pagination Bar -->
+            <div class="table-pagination-bar">
+              <span id="recapPaginationInfo" class="muted-text" style="font-size:0.8rem;">Showing 0 to 0 of 0 entries</span>
+              <div id="recapPaginationControls" class="pagination-btns"></div>
+            </div>
+          </div>
+
+          <!-- TAB 2: PENGATURAN KELAS, TOKEN UNIK, JADWAL & MAPEL -->
           <div id="adminTab-settings" class="admin-tab-pane split-card admin-workspace-card hidden">
             <div class="admin-pane-header">
               <div>
@@ -518,89 +709,100 @@
               </label>
             </div>
 
-            <div class="form-row">
-              <div class="form-group">
-                <label>Judul Paket Tryout</label>
-                <input type="text" id="admTitle" placeholder="Tryout TKA SD - Paket 1" oninput="updateAdminDashboardStats()" />
-              </div>
-              <div class="form-group">
-                <label>Target Kelas Peserta (5 SD – 12 SMA)</label>
-                <select id="admTargetClass" onchange="updateAdminDashboardStats()">
-                  <optgroup label="Sekolah Dasar (SD)">
-                    <option value="5 SD">Kelas 5 SD</option>
-                    <option value="6 SD" selected>Kelas 6 SD</option>
-                  </optgroup>
-                  <optgroup label="Sekolah Menengah Pertama (SMP)">
-                    <option value="7 SMP">Kelas 7 SMP</option>
-                    <option value="8 SMP">Kelas 8 SMP</option>
-                    <option value="9 SMP">Kelas 9 SMP</option>
-                  </optgroup>
-                  <optgroup label="Sekolah Menengah Atas (SMA)">
-                    <option value="10 SMA">Kelas 10 SMA</option>
-                    <option value="11 SMA">Kelas 11 SMA</option>
-                    <option value="12 SMA">Kelas 12 SMA</option>
-                  </optgroup>
-                </select>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label>Waktu Mulai Ujian (WIB)</label>
-                <input type="datetime-local" id="admStartTime" />
-              </div>
-              <div class="form-group">
-                <label>Waktu Selesai / Tutup Ujian (WIB)</label>
-                <input type="datetime-local" id="admEndTime" />
-              </div>
-            </div>
-
-            <div class="form-row-3">
-              <div class="form-group">
-                <label>Durasi Ujian (Menit)</label>
-                <input type="number" id="admDuration" value="60" min="5" max="240" oninput="updateAdminDashboardStats()" />
-              </div>
-              <div class="form-group">
-                <label>Jumlah Opsi Jawaban</label>
-                <select id="admOptionCount" onchange="renderAdminQuestions()">
-                  <option value="3">3 Opsi (A – C)</option>
-                  <option value="4" selected>4 Opsi (A – D)</option>
-                  <option value="5">5 Opsi (A – E)</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label>Token Kelas (Penentu Paket)</label>
-                <div class="token-gen-row">
-                  <input type="text" id="admToken" value="TRYOUT6A" maxlength="12" style="text-transform:uppercase;" oninput="updateAdminDashboardStats()" />
-                  <button type="button" class="btn-secondary-sm" onclick="generateRandomToken()">Acak</button>
+            <div class="settings-form-stack">
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Judul Paket Tryout</label>
+                  <input type="text" id="admTitle" placeholder="Tryout TKA SD - Paket 1" oninput="updateAdminDashboardStats()" />
+                </div>
+                <div class="form-group">
+                  <label>Target Kelas Peserta (5 SD – 12 SMA)</label>
+                  <select id="admTargetClass" onchange="updateAdminDashboardStats()">
+                    <optgroup label="Sekolah Dasar (SD)">
+                      <option value="5 SD">Kelas 5 SD</option>
+                      <option value="6 SD" selected>Kelas 6 SD</option>
+                    </optgroup>
+                    <optgroup label="Sekolah Menengah Pertama (SMP)">
+                      <option value="7 SMP">Kelas 7 SMP</option>
+                      <option value="8 SMP">Kelas 8 SMP</option>
+                      <option value="9 SMP">Kelas 9 SMP</option>
+                    </optgroup>
+                    <optgroup label="Sekolah Menengah Atas (SMA)">
+                      <option value="10 SMA">Kelas 10 SMA</option>
+                      <option value="11 SMA">Kelas 11 SMA</option>
+                      <option value="12 SMA">Kelas 12 SMA</option>
+                    </optgroup>
+                  </select>
                 </div>
               </div>
-            </div>
 
-            <!-- Pengaturan Section Mata Pelajaran -->
-            <div class="admin-sub-box" style="margin-top:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
-                <div>
-                  <h4 style="font-size:0.9rem;">Section Mata Pelajaran dalam Paket Ini</h4>
-                  <p class="muted-text" style="font-size:0.78rem;">Setiap butir soal akan dikelompokkan berdasarkan mata pelajaran berikut.</p>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Waktu Mulai Ujian (WIB)</label>
+                  <input type="datetime-local" id="admStartTime" onchange="updateAdminDashboardStats()" />
                 </div>
-                <button type="button" class="btn-outline-sm" onclick="addAdminSubjectSection()">+ Tambah Mapel</button>
+                <div class="form-group">
+                  <label>Waktu Selesai / Tutup Ujian (WIB)</label>
+                  <input type="datetime-local" id="admEndTime" onchange="updateAdminDashboardStats()" />
+                </div>
               </div>
-              <div id="adminSubjectsList" class="admin-subjects-chips"></div>
-            </div>
 
-            <div class="form-group">
-              <label>Aturan Skor Soal Kompleks (MCMA &amp; Pilihan Kategori)</label>
-              <select id="admMcmaRule">
-                <option value="all_or_nothing">Benar Sempurna (Wajib benar semua baru dapat poin)</option>
-                <option value="partial">Poin Parsial (Proporsional sesuai jumlah pilihan/pernyataan benar)</option>
-              </select>
-            </div>
+              <div class="form-row-3">
+                <div class="form-group">
+                  <label>Durasi Ujian (Menit)</label>
+                  <input type="number" id="admDuration" value="60" min="5" max="240" oninput="updateAdminDashboardStats()" />
+                </div>
+                <div class="form-group">
+                  <label>Jumlah Opsi Jawaban</label>
+                  <select id="admOptionCount" onchange="renderAdminQuestions()">
+                    <option value="3">3 Opsi (A – C)</option>
+                    <option value="4" selected>4 Opsi (A – D)</option>
+                    <option value="5">5 Opsi (A – E)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Token Kelas (Penentu Paket)</label>
+                  <div class="token-gen-row">
+                    <input type="text" id="admToken" value="TRYOUT6A" maxlength="12" style="text-transform:uppercase;" oninput="updateAdminDashboardStats()" />
+                    <button type="button" class="btn-secondary-sm" onclick="generateRandomToken()">Acak</button>
+                  </div>
+                </div>
+              </div>
 
-            <div style="display:flex; justify-content:flex-end; margin-top:16px;">
-              <button type="button" class="btn-primary" onclick="switchAdminTab('questions')">
-                Lanjut ke Daftar Soal <i data-lucide="chevron-right"></i>
-              </button>
+              <div class="admin-sub-box settings-subject-box">
+                <div class="settings-subject-head">
+                  <div>
+                    <h4 style="font-size:0.92rem;">Section Mata Pelajaran dalam Paket Ini</h4>
+                    <p class="muted-text" style="font-size:0.78rem;">Setiap butir soal akan dikelompokkan berdasarkan mata pelajaran berikut.</p>
+                  </div>
+                  <button type="button" class="btn-outline-sm" onclick="addAdminSubjectSection()">+ Tambah Mapel</button>
+                </div>
+                <div id="adminSubjectsList" class="admin-subjects-chips"></div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="admMcmaRule">Aturan Skor Soal Kompleks (MCMA &amp; Pilihan Kategori)</label>
+                  <select id="admMcmaRule">
+                    <option value="all_or_nothing">Benar Sempurna (Wajib benar semua baru dapat poin)</option>
+                    <option value="partial">Poin Parsial (Proporsional sesuai jumlah pilihan/pernyataan benar)</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label for="admShowScoreToStudent">Tampilkan Skor Akhir &amp; Statistik ke Siswa</label>
+                  <select id="admShowScoreToStudent">
+                    <option value="false" selected>Tidak (Hanya tampilkan rekap checklist soal)</option>
+                    <option value="true">Ya (Tampilkan skor &amp; statistik setelah kirim)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="settings-footer-actions">
+                <button type="button" class="btn-primary" onclick="switchAdminTab('questions')">
+                  Lanjut ke Daftar Soal <i data-lucide="chevron-right"></i>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -609,7 +811,7 @@
             <div class="admin-pane-header">
               <div>
                 <h3>Daftar Butir Soal (<span id="admTotalQCount">0</span> Soal)</h3>
-                <p class="muted-text">Tentukan Section Mapel, klik tombol <strong>Soal HOTS</strong> bila soal penalaran tingkat tinggi, dan isi kunci jawaban.</p>
+                <p class="muted-text">Tentukan Section Mapel, centang kotak <strong>Soal HOTS</strong> bila soal penalaran tingkat tinggi, dan isi kunci jawaban.</p>
               </div>
               <div class="admin-add-btns">
                 <button type="button" class="btn-outline-sm" onclick="addBulkQuestions(5)">+ 5 Nomor</button>
@@ -634,12 +836,31 @@
                 <h3>Monitoring Ujian &amp; Buka Kunci Jarak Jauh</h3>
                 <p class="muted-text">Siswa yang keluar tab/layar otomatis terkunci dan tercatat di sini. Klik <strong>Buka Kunci</strong> untuk mengizinkan mereka lanjut ujian.</p>
               </div>
-              <button type="button" id="btnRefreshLocks" class="btn-primary-sm" onclick="fetchLockedStudents()">
-                <i data-lucide="refresh-cw"></i> Segarkan Status
-              </button>
+              <div class="admin-add-btns">
+                <button type="button" id="btnRefreshLocks" class="btn-primary-sm" onclick="fetchLockedStudents()">
+                  <i data-lucide="refresh-cw"></i> Segarkan Status
+                </button>
+                <button type="button" id="btnToggleDeleteLockMode" class="btn-outline-sm btn-delete-icon-only" title="Pilih &amp; Hapus Log Monitoring" onclick="toggleTableDeleteMode('lock')">
+                  <i data-lucide="trash-2"></i>
+                </button>
+              </div>
             </div>
 
-            <!-- BOX BARU: PENGINGAT & BUAT KODE UNLOCK PENGAWAS SENDIRI -->
+            <div id="deleteActionBar-lock" class="bulk-delete-bar hidden">
+              <label class="select-all-label">
+                <input type="checkbox" id="selectAll-lock" onchange="toggleSelectAllRows('lock', this.checked)" />
+                <span>Pilih Semua (<span id="selectedCount-lock">0</span> dipilih)</span>
+              </label>
+              <div class="bulk-delete-btns">
+                <button type="button" class="btn-danger-sm" onclick="deleteSelectedRows('lock')">
+                  <i data-lucide="trash-2"></i> Hapus Terpilih
+                </button>
+                <button type="button" class="btn-outline-sm" onclick="toggleTableDeleteMode('lock')">
+                  Batal
+                </button>
+              </div>
+            </div>
+
             <div class="proctor-pin-manager-box">
               <div class="proctor-pin-reminder">
                 <span class="pin-reminder-label">Kode Buka Kunci Aktif (Reminder):</span>
@@ -661,7 +882,7 @@
 
             <div class="recap-table-wrap">
               <table class="recap-table">
-                <thead>
+                <thead id="lockedStudentsTableHead">
                   <tr>
                     <th>Waktu Terkunci</th>
                     <th>Nama Siswa</th>
@@ -683,7 +904,7 @@
             </div>
           </div>
 
-          <!-- TAB 5: PUBLIKASI LANGSUNG KE WEB CBT (CLOUD SYNC) -->
+          <!-- TAB 5: PUBLIKASI LANGSUNG KE WEB CBT -->
           <div id="adminTab-publish" class="admin-tab-pane split-card admin-workspace-card hidden">
             <div class="admin-pane-header">
               <div>
@@ -700,7 +921,7 @@
 
             <div style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
               <button type="button" id="btnPublishDirectWeb" class="btn-primary full-width btn-lg" onclick="publishPacketDirectlyToWeb()">
-                <i data-lucide="rocket"></i> Upload Soal & Publikasikan ke Web CBT
+                <i data-lucide="rocket"></i> Upload Soal &amp; Publikasikan ke Web CBT
               </button>
               <button type="button" id="btnDownloadPacketLocal" class="btn-outline full-width" onclick="exportPacketJson()">
                 <i data-lucide="download"></i> Download Soal (.JSON)
@@ -713,9 +934,8 @@
     </div>
   </section>
 
-  <!-- Iframe Tersembunyi untuk Pengiriman Form Paket Soal ke Google Apps Script -->
   <iframe name="hiddenFrame" style="display:none;width:0;height:0;border:0;"></iframe>
 
-  <script src="js/app.js?v=19"></script>
+  <script src="js/app.js?v=30"></script>
 </body>
 </html>
