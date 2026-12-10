@@ -1,7 +1,18 @@
 // ==================== KONFIGURASI UTAMA ====================
 const DEFAULT_GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwMXLtM4WQwOCoDDb-lNpJfyBJR1BP2pRM6CnobiAhdca3hMYhBgw5LaPrA2sMKl-VkbQ/exec';
 const ADMIN_MASTER_PIN = 'MjMxMTI2'; // PIN Login Admin: 231126
-const PROCTOR_UNLOCK_PIN = '112233'; // PIN Khusus Pengawas Buka Kunci Layar Siswa
+const PROCTOR_UNLOCK_PIN = '112233'; // PIN Default Pengawas Buka Kunci Layar Siswa
+
+const SESSION_DOT_PALETTE = [
+  '#b91c1c', // Merah Marun
+  '#1d4ed8', // Biru Royal
+  '#047857', // Hijau Zamrud
+  '#d97706', // Amber / Oranye
+  '#7c3aed', // Ungu
+  '#0e7490', // Teal / Cyan
+  '#be185d', // Magenta
+  '#4338ca'  // Indigo
+];
 
 function getActiveProctorPin() {
   return localStorage.getItem('cendekia_custom_proctor_pin') || PROCTOR_UNLOCK_PIN;
@@ -20,7 +31,21 @@ function generateRandomProctorPin() {
   if (input) input.value = randomPin;
 }
 
-function saveCustomProctorPin(e) {
+async function syncProctorPinFromCloud() {
+  try {
+    const res = await fetch(`${DEFAULT_GOOGLE_SCRIPT_URL}?action=get_proctor_pin&t=${Date.now()}`);
+    const data = await res.json();
+    if (data && data.status === 'ok' && data.proctorPin) {
+      const cleanPin = String(data.proctorPin).trim().toUpperCase();
+      localStorage.setItem('cendekia_custom_proctor_pin', cleanPin);
+      renderProctorPinReminder();
+      return cleanPin;
+    }
+  } catch (_) {}
+  return getActiveProctorPin();
+}
+
+async function saveCustomProctorPin(e) {
   e.preventDefault();
   const input = document.getElementById('customProctorPinInput');
   const btn = document.getElementById('btnSaveProctorPin');
@@ -35,23 +60,30 @@ function saveCustomProctorPin(e) {
   renderProctorPinReminder();
   if (input) input.value = '';
 
-  // Sinkronkan juga ke Google Sheets agar berlaku di semua perangkat siswa
-  fetch(DEFAULT_GOOGLE_SCRIPT_URL, {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({
-      action: 'save_proctor_pin',
-      proctorPin: newPin
-    })
-  }).catch(() => {});
+  if (btn) btn.disabled = true;
 
-  if (btn) {
-    const ori = btn.innerText;
-    btn.innerText = 'Tersimpan ✓';
-    setTimeout(() => { btn.innerText = ori; }, 1800);
+  try {
+    await fetch(`${DEFAULT_GOOGLE_SCRIPT_URL}?action=save_proctor_pin&proctorPin=${encodeURIComponent(newPin)}&t=${Date.now()}`);
+  } catch (_) {
+    await fetch(DEFAULT_GOOGLE_SCRIPT_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'save_proctor_pin',
+        proctorPin: newPin
+      })
+    }).catch(() => {});
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      const ori = btn.innerText;
+      btn.innerText = 'Tersimpan ✓';
+      setTimeout(() => { btn.innerText = ori; }, 1800);
+    }
   }
 }
+
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E'];
 const ALLOWED_CLASSES = ['5 SD', '6 SD', '7 SMP', '8 SMP', '9 SMP', '10 SMA', '11 SMA', '12 SMA'];
 
@@ -67,11 +99,15 @@ let remainingSeconds = 0;
 let initialAllocatedSeconds = 0;
 let examStartedAtMs = 0;
 let timerInterval = null;
+let heartbeatInterval = null;
 let lastResultPayload = null;
 
 // Admin State
 let adminQuestions = [];
 let adminSubjects = ['Umum'];
+let adminClockInterval = null;
+let dashboardCalDate = new Date();
+let selectedCalDateKey = '';
 
 // Anti-Curang & Screen Lock State
 let isExamRunning = false;
@@ -80,9 +116,19 @@ let tabSwitchCount = 0;
 let examSessionId = '';
 let remoteUnlockPoller = null;
 
-// Rekap State
+// Rekap, Monitoring & Sesi Aktif State + Pagination & Search
 let allRecapRows = [];
 let filteredRecapRows = [];
+let allLockedRows = [];
+let allActiveSessions = [];
+let recapCurrentPage = 1;
+let recapPageSize = 10;
+
+// Delete Mode State (Rekap Nilai & Monitoring)
+const deleteModeState = {
+  lock: { active: false, selectedIds: new Set() },
+  recap: { active: false, selectedIds: new Set() }
+};
 
 function refreshIcons() {
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
@@ -170,6 +216,7 @@ async function loadAllAvailablePackets() {
   } catch (_) {}
 
   availablePackets = [...cloudPackets, ...localPackets];
+  renderDashboardCalendar();
   updateAdminDashboardStats();
 }
 
@@ -181,7 +228,9 @@ async function handleTokenRoutingLogin(e) {
 
   const name = document.getElementById('stuName').value.trim();
   const school = document.getElementById('stuSchool').value.trim();
-  const stuClassDetail = document.getElementById('stuClassDetail').value.trim();
+  const classLevel = document.getElementById('stuClassLevel').value.trim();
+  const participantNo = document.getElementById('stuParticipantNo').value.trim();
+  const stuClassDetail = participantNo ? `${classLevel} / ${participantNo}` : `${classLevel} (Internal)`;
   const inputToken = document.getElementById('stuToken').value.trim().toUpperCase();
 
   if (!inputToken) return;
@@ -290,7 +339,7 @@ async function handleTokenRoutingLogin(e) {
     errEl.classList.remove('hidden');
   } finally {
     submitBtn.disabled = false;
-    submitBtn.innerText = 'Cek Paket Ujian';
+    submitBtn.innerText = 'Masuk';
   }
 }
 
@@ -313,7 +362,6 @@ function launchConfirmedExam() {
   }
   activePacket = matchedPacketObj;
 
-  // Aktifkan Fullscreen Browser saat ujian dimulai
   try {
     if (document.documentElement.requestFullscreen) {
       document.documentElement.requestFullscreen().catch(() => {});
@@ -323,7 +371,7 @@ function launchConfirmedExam() {
   startExamSession();
 }
 
-// ==================== 2. SESI UJIAN CBT, JADWAL SERENTAK, MULTI-SECTION & HOTS ====================
+// ==================== 2. SESI UJIAN CBT, HEARTBEAT AKTIF, MULTI-SECTION & HOTS ====================
 function getStorageBackupKey() {
   const slug = (activePacket?.title || 'paket').replace(/\s+/g, '_');
   const stu = (studentInfo?.name || 'siswa').replace(/\s+/g, '_');
@@ -345,14 +393,63 @@ function saveProgressLocally() {
   } catch (_) {}
 }
 
+function getAnsweredCountNow() {
+  if (!activePacket || !activePacket.questions) return 0;
+  let answered = 0;
+  for (let i = 0; i < activePacket.questions.length; i++) {
+    if (isQuestionAnswered(i)) answered++;
+  }
+  return answered;
+}
+
+async function sendStudentSessionHeartbeat(status = 'IN_PROGRESS') {
+  if (!activePacket || !examSessionId) return;
+  const totalQ = (activePacket.questions || []).length;
+  const answeredQ = getAnsweredCountNow();
+  const minsLeft = Math.max(0, Math.ceil(remainingSeconds / 60));
+
+  try {
+    await fetch(DEFAULT_GOOGLE_SCRIPT_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'session_heartbeat',
+        sessionId: examSessionId,
+        studentName: studentInfo.name,
+        stuClass: studentInfo.stuClass,
+        school: studentInfo.school,
+        packetTitle: activePacket.title,
+        answeredCount: answeredQ,
+        totalQuestions: totalQ,
+        remainingMinutes: minsLeft,
+        status: status,
+        updatedAtMs: Date.now(),
+        timestamp: new Date().toLocaleString('id-ID')
+      })
+    });
+  } catch (_) {}
+}
+
+function startStudentHeartbeatLoop() {
+  if (heartbeatInterval) clearInterval(heartbeatInterval);
+  sendStudentSessionHeartbeat('IN_PROGRESS');
+  heartbeatInterval = setInterval(() => {
+    if (isExamRunning) {
+      sendStudentSessionHeartbeat(isScreenLocked ? 'LOCKED' : 'IN_PROGRESS');
+    }
+  }, 35000);
+}
+
 function startExamSession() {
+  syncProctorPinFromCloud();
+
   studentAnswers = {};
   doubtQuestions = {};
   currentQIndex = 0;
   activeSubjectFilter = 'ALL';
   examStartedAtMs = Date.now();
 
-  // Durasi dasar mengikuti selisih startTime - endTime (atau durasi manual jika jadwal kosong)
   let durationSec = getEffectivePacketDurationMinutes(activePacket) * 60;
   if (activePacket.endTime) {
     const endMs = new Date(activePacket.endTime).getTime();
@@ -395,9 +492,9 @@ function startExamSession() {
   renderCBTQuestion();
   renderNumberGrid();
   startCountdownTimer();
+  startStudentHeartbeatLoop();
   refreshIcons();
 
-  // Jika siswa me-refresh halaman saat posisi layar masih terkunci, kunci kembali
   if (wasLockedBeforeRefresh) {
     triggerScreenLock('Percobaan memuat ulang halaman saat layar terkunci', true);
   }
@@ -452,7 +549,6 @@ function startCountdownTimer() {
 
   updateUI();
   timerInterval = setInterval(() => {
-    // Cek real-time apakah jam tutup serentak (endTime) sudah lewat
     if (activePacket && activePacket.endTime) {
       const endMs = new Date(activePacket.endTime).getTime();
       if (!isNaN(endMs) && Date.now() >= endMs) {
@@ -496,18 +592,20 @@ function triggerScreenLock(reason, isRestore = false) {
 
   const modal = document.getElementById('screenLockModal');
   if (modal) {
-    document.getElementById('lockReasonText').innerText =
-      `Terdeteksi pelanggaran: ${reason}. Layar ujian otomatis terkunci. Hubungi pengawas di ruangan atau tunggu Admin membuka kunci dari pusat.`;
-    document.getElementById('lockStudentLabel').innerText = `${studentInfo.name} (${studentInfo.stuClass})`;
-    document.getElementById('lockCountLabel').innerText = `${tabSwitchCount}x Pelanggaran`;
-    document.getElementById('lockRemoteStatus').innerText = 'Melaporkan ke server Admin...';
-    document.getElementById('supervisorUnlockPin').value = '';
-    document.getElementById('unlockPinError').classList.add('hidden');
+    const reasonEl = document.getElementById('lockReasonText');
+    if (reasonEl) {
+      reasonEl.innerText = 'Sesi ujian dijeda sementara. Hubungi pengawas atau tunggu Admin membuka kunci.';
+    }
+    const pinInput = document.getElementById('supervisorUnlockPin');
+    if (pinInput) pinInput.value = '';
+    const pinErr = document.getElementById('unlockPinError');
+    if (pinErr) pinErr.classList.add('hidden');
     modal.classList.remove('hidden');
     refreshIcons();
   }
 
   sendLockEventToCloud('lock_student');
+  sendStudentSessionHeartbeat('LOCKED');
 
   if (remoteUnlockPoller) clearInterval(remoteUnlockPoller);
   remoteUnlockPoller = setInterval(() => {
@@ -532,38 +630,31 @@ async function sendLockEventToCloud(actionType) {
         timestamp: new Date().toLocaleString('id-ID')
       })
     });
-    const statusEl = document.getElementById('lockRemoteStatus');
-    if (statusEl && actionType === 'lock_student') {
-      statusEl.innerText = 'Tercatat di Panel Admin (Menunggu Buka Kunci)';
-    }
   } catch (_) {}
 }
 
-function attemptPinUnlock(e) {
+async function attemptPinUnlock(e) {
   e.preventDefault();
-  const pin = document.getElementById('supervisorUnlockPin').value.trim().toUpperCase();
-  if (pin === getActiveProctorPin().toUpperCase()) {
+  const inputEl = document.getElementById('supervisorUnlockPin');
+  const pin = (inputEl ? inputEl.value : '').trim().toUpperCase();
+  const latestPin = await syncProctorPinFromCloud();
+
+  if (pin === latestPin.toUpperCase()) {
     unlockStudentScreen('PIN Pengawas Lokal');
   } else {
-    document.getElementById('unlockPinError').classList.remove('hidden');
+    const pinErr = document.getElementById('unlockPinError');
+    if (pinErr) pinErr.classList.remove('hidden');
   }
 }
 
 async function checkRemoteUnlockManual(isSilent = false) {
-  const statusEl = document.getElementById('lockRemoteStatus');
-  if (!isSilent && statusEl) statusEl.innerText = 'Memeriksa izin Admin...';
-
   try {
     const res = await fetch(`${DEFAULT_GOOGLE_SCRIPT_URL}?action=check_lock_status&sessionId=${encodeURIComponent(examSessionId)}&t=${Date.now()}`);
     const data = await res.json();
     if (data.status === 'unlocked') {
       unlockStudentScreen('Izin Jarak Jauh Admin');
-    } else if (!isSilent && statusEl) {
-      statusEl.innerText = 'Masih terkunci. Minta Admin klik Buka Kunci di Panel Monitoring.';
     }
-  } catch (_) {
-    if (!isSilent && statusEl) statusEl.innerText = 'Gagal terhubung ke server. Gunakan PIN Pengawas di tempat.';
-  }
+  } catch (_) {}
 }
 
 function unlockStudentScreen(methodLabel) {
@@ -581,10 +672,11 @@ function unlockStudentScreen(methodLabel) {
   const banner = document.getElementById('tabWarningBanner');
   const textEl = document.getElementById('tabWarningText');
   if (banner && textEl) {
-    textEl.innerText = `Layar dibuka kembali (${methodLabel}). Total pelanggaran tercatat: ${tabSwitchCount}x.`;
+    textEl.innerText = 'Layar ujian telah dibuka kembali. Silakan lanjutkan pengerjaan.';
     banner.classList.remove('hidden');
   }
   sendLockEventToCloud('unlock_confirmed');
+  sendStudentSessionHeartbeat('IN_PROGRESS');
 }
 
 function renderCBTQuestion() {
@@ -606,9 +698,7 @@ function renderCBTQuestion() {
   }
 
   const hotsBadge = document.getElementById('cbtQuestionHots');
-  if (q.isHots) {
-    hotsBadge.classList.remove('hidden');
-  } else {
+  if (hotsBadge) {
     hotsBadge.classList.add('hidden');
   }
 
@@ -755,10 +845,7 @@ function isQuestionAnswered(idx) {
 
 function updateAnsweredCounter() {
   const total = activePacket.questions.length;
-  let answered = 0;
-  for (let i = 0; i < total; i++) {
-    if (isQuestionAnswered(i)) answered++;
-  }
+  const answered = getAnsweredCountNow();
   document.getElementById('answeredCountBadge').innerText = `${answered} / ${total} Terjawab`;
 }
 
@@ -779,7 +866,6 @@ function renderNumberGrid() {
     if (doubtQuestions[idx]) btn.classList.add('doubt');
     else if (isQuestionAnswered(idx)) btn.classList.add('answered');
     if (idx === currentQIndex) btn.classList.add('current');
-    if (q.isHots) btn.classList.add('is-hots');
 
     btn.innerText = idx + 1;
     btn.onclick = () => {
@@ -791,13 +877,10 @@ function renderNumberGrid() {
   });
 }
 
-// ==================== 3. PENILAIAN OTOMATIS (SKALA 100 PER MAPEL, HOTS & DURASI) ====================
+// ==================== 3. PENILAIAN OTOMATIS ====================
 function openConfirmSubmitModal() {
   const total = activePacket.questions.length;
-  let answered = 0;
-  for (let i = 0; i < total; i++) {
-    if (isQuestionAnswered(i)) answered++;
-  }
+  const answered = getAnsweredCountNow();
   const unanswered = total - answered;
 
   document.getElementById('submitSummaryText').innerText = unanswered > 0
@@ -887,7 +970,6 @@ function calculateExamScore() {
     subjectStats[subj].max += pts;
   });
 
-  // Hitung skor skala 0-100 untuk masing-masing mapel
   const subjectScaledList = Object.keys(subjectStats).map(subj => {
     const s = subjectStats[subj];
     const scaled100 = s.max > 0 ? Math.round((s.earned / s.max) * 10000) / 100 : 0;
@@ -921,11 +1003,13 @@ async function finalizeAndSubmitExam() {
   isExamRunning = false;
   isScreenLocked = false;
   if (timerInterval) clearInterval(timerInterval);
+  if (heartbeatInterval) clearInterval(heartbeatInterval);
   if (remoteUnlockPoller) clearInterval(remoteUnlockPoller);
   closeModal('confirmSubmitModal');
   closeModal('screenLockModal');
 
-  // Keluar dari mode Fullscreen saat ujian selesai
+  sendStudentSessionHeartbeat('COMPLETED');
+
   try {
     if (document.fullscreenElement && document.exitFullscreen) {
       document.exitFullscreen().catch(() => {});
@@ -943,35 +1027,77 @@ async function finalizeAndSubmitExam() {
 
   document.getElementById('resStudentName').innerText = studentInfo.name;
   document.getElementById('resStudentMeta').innerText = `${studentInfo.school} • ${studentInfo.stuClass} (${activePacket.title})`;
-  document.getElementById('resTotalScore').innerText = result.overallScaled100;
-  document.getElementById('resMaxScore').innerText = `Skala 100 (Poin Mentah: ${result.totalScore} / ${result.maxScore})`;
-  document.getElementById('resAnswered').innerText = result.answeredCount;
-  document.getElementById('resCorrect').innerText = result.correctCount;
-  document.getElementById('resDurationUsed').innerText = durationFormatted;
 
-  const bdBox = document.getElementById('resSectionBreakdown');
-  if (bdBox && (result.subjectScaledList.length > 1 || result.hotsTotalCount > 0)) {
-    let html = '';
-    if (result.subjectScaledList.length > 1) {
-      html += result.subjectScaledList.map(item => `
-        <div class="res-bd-row">
-          <span>Mapel: <strong>${item.subject}</strong></span>
-          <strong>Nilai ${item.scaled100} <small class="muted-text">(${Math.round(item.earned * 100) / 100}/${item.max})</small></strong>
-        </div>
-      `).join('');
+  const showScore = !!activePacket.showScoreToStudent;
+  const scoreSec = document.getElementById('resScoreSection');
+  const checklistSec = document.getElementById('resChecklistSection');
+
+  if (showScore) {
+    if (scoreSec) scoreSec.classList.remove('hidden');
+    if (checklistSec) checklistSec.classList.add('hidden');
+
+    document.getElementById('resTotalScore').innerText = result.overallScaled100;
+    document.getElementById('resMaxScore').innerText = `Skala 100 (Poin Mentah: ${result.totalScore} / ${result.maxScore})`;
+    document.getElementById('resAnswered').innerText = result.answeredCount;
+    document.getElementById('resCorrect').innerText = result.correctCount;
+    document.getElementById('resDurationUsed').innerText = durationFormatted;
+
+    const bdBox = document.getElementById('resSectionBreakdown');
+    if (bdBox && (result.subjectScaledList.length > 1 || result.hotsTotalCount > 0)) {
+      let html = '';
+      if (result.subjectScaledList.length > 1) {
+        html += result.subjectScaledList.map(item => `
+          <div class="res-bd-row">
+            <span>Mapel: <strong>${item.subject}</strong></span>
+            <strong>Nilai ${item.scaled100} <small class="muted-text">(${Math.round(item.earned * 100) / 100}/${item.max})</small></strong>
+          </div>
+        `).join('');
+      }
+      if (result.hotsTotalCount > 0) {
+        html += `
+          <div class="res-bd-row" style="background:#fffbeb; border:1px solid #fde68a;">
+            <span style="color:#b45309;">Benar Soal <strong>HOTS</strong> (Tie-Breaker Ranking)</span>
+            <strong style="color:#b45309;">${result.hotsCorrectCount} / ${result.hotsTotalCount} Soal</strong>
+          </div>
+        `;
+      }
+      bdBox.innerHTML = html;
+      bdBox.classList.remove('hidden');
+    } else if (bdBox) {
+      bdBox.classList.add('hidden');
     }
-    if (result.hotsTotalCount > 0) {
-      html += `
-        <div class="res-bd-row" style="background:#fffbeb; border:1px solid #fde68a;">
-          <span style="color:#b45309;">Benar Soal <strong>HOTS</strong> (Tie-Breaker Ranking)</span>
-          <strong style="color:#b45309;">${result.hotsCorrectCount} / ${result.hotsTotalCount} Soal</strong>
-        </div>
+  } else {
+    if (scoreSec) scoreSec.classList.add('hidden');
+    if (checklistSec) checklistSec.classList.remove('hidden');
+
+    const questions = activePacket.questions || [];
+    const totalQ = questions.length;
+    const emptyCount = totalQ - result.answeredCount;
+
+    const summaryEl = document.getElementById('resChecklistSummary');
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <span>Terjawab: <strong>${result.answeredCount}/${totalQ}</strong></span>
+        <span class="${emptyCount > 0 ? 'empty-warn' : ''}">Belum Terjawab: <strong>${emptyCount}</strong></span>
       `;
     }
-    bdBox.innerHTML = html;
-    bdBox.classList.remove('hidden');
-  } else if (bdBox) {
-    bdBox.classList.add('hidden');
+
+    const listEl = document.getElementById('resQuestionChecklist');
+    if (listEl) {
+      listEl.innerHTML = questions.map((q, idx) => {
+        const answered = isQuestionAnswered(idx);
+        const subj = q.subject || 'Umum';
+        return `
+          <div class="res-q-check-item ${answered ? 'is-answered' : 'is-empty'}">
+            <div class="res-q-left">
+              <span class="res-q-num">No. ${idx + 1}</span>
+              <span class="res-q-subj">${subj}</span>
+            </div>
+            <span class="res-q-status">${answered ? '✓ Terjawab' : '• Belum Terjawab'}</span>
+          </div>
+        `;
+      }).join('');
+    }
   }
 
   const subjectSummaryStr = result.subjectScaledList
@@ -1035,7 +1161,26 @@ function backToHome() {
   backToIdentityStep();
 }
 
-// ==================== 4. PANEL ADMIN: KELAS (5 SD–12 SMA), TOKEN, JADWAL & MAPEL ====================
+// ==================== 4. PANEL ADMIN, LIVE CLOCK, KALENDER BESAR & LOG AKTIVITAS ====================
+function startAdminLiveClock() {
+  if (adminClockInterval) clearInterval(adminClockInterval);
+  const updateClock = () => {
+    const now = new Date();
+    const clockEl = document.getElementById('adminLiveClock');
+    const dateEl = document.getElementById('adminLiveDate');
+    if (clockEl) {
+      clockEl.innerText = now.toLocaleTimeString('id-ID', { hour12: false });
+    }
+    if (dateEl) {
+      dateEl.innerText = now.toLocaleDateString('id-ID', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+      });
+    }
+  };
+  updateClock();
+  adminClockInterval = setInterval(updateClock, 1000);
+}
+
 function submitAdminAuth(e) {
   e.preventDefault();
   const pin = document.getElementById('adminPinInput').value.trim();
@@ -1051,6 +1196,7 @@ function openAdminPanel() {
   document.getElementById('homeScreen').classList.add('hidden');
   document.getElementById('adminScreen').classList.remove('hidden');
 
+  startAdminLiveClock();
   renderAdminSubjectChips();
 
   if (adminQuestions.length === 0) {
@@ -1059,15 +1205,42 @@ function openAdminPanel() {
     renderAdminQuestions();
   }
 
-  switchAdminTab('recap');
-  updateAdminDashboardStats();
+  switchAdminTab('dashboard');
+  refreshAllDashboardData();
   refreshIcons();
 }
 
 function exitAdminPanel() {
+  if (adminClockInterval) clearInterval(adminClockInterval);
   document.getElementById('adminScreen').classList.add('hidden');
   document.getElementById('homeScreen').classList.remove('hidden');
   switchPortalRole('student');
+}
+
+async function fetchActiveStudentSessions() {
+  try {
+    const res = await fetch(`${DEFAULT_GOOGLE_SCRIPT_URL}?action=get_active_sessions&t=${Date.now()}`);
+    const data = await res.json();
+    if (data && data.status === 'ok' && Array.isArray(data.sessions)) {
+      allActiveSessions = data.sessions;
+    } else {
+      allActiveSessions = [];
+    }
+  } catch (_) {
+    allActiveSessions = [];
+  }
+}
+
+async function refreshAllDashboardData() {
+  await Promise.all([
+    loadAllAvailablePackets(),
+    fetchRecapFromSheets(),
+    fetchLockedStudents(),
+    fetchActiveStudentSessions()
+  ]);
+  renderDashboardCalendar();
+  renderDashboardActivityFeed();
+  updateAdminDashboardStats();
 }
 
 function toggleAdminSoalFolder() {
@@ -1080,10 +1253,9 @@ function toggleAdminSoalFolder() {
     submenu.classList.remove('hidden');
     group.classList.add('open');
 
-    // Jika belum berada di salah satu tab dalam folder Soal, langsung buka langkah 1
     const activeTabBtn = document.querySelector('.admin-nav-item.active');
     const activeTabName = activeTabBtn ? activeTabBtn.dataset.tab : '';
-    if (activeTabName !== 'settings' && activeTabName !== 'questions') {
+    if (activeTabName !== 'settings' && activeTabName !== 'questions' && activeTabName !== 'publish') {
       switchAdminTab('settings');
     }
   } else {
@@ -1098,10 +1270,9 @@ function switchAdminTab(tabName) {
     btn.classList.toggle('active', btn.dataset.tab === tabName);
   });
 
-  // Pastikan folder Soal terbuka otomatis saat membuka langkah 1 (settings) atau langkah 2 (questions)
   const submenu = document.getElementById('adminSoalSubmenu');
   const group = document.getElementById('adminSoalFolderGroup');
-  if (submenu && group && (tabName === 'settings' || tabName === 'questions')) {
+  if (submenu && group && (tabName === 'settings' || tabName === 'questions' || tabName === 'publish')) {
     submenu.classList.remove('hidden');
     group.classList.add('open');
   }
@@ -1113,10 +1284,15 @@ function switchAdminTab(tabName) {
   const activePane = document.getElementById(`adminTab-${tabName}`);
   if (activePane) activePane.classList.remove('hidden');
 
+  if (tabName === 'dashboard') {
+    renderDashboardCalendar();
+    renderDashboardActivityFeed();
+  }
   if (tabName === 'recap' && allRecapRows.length === 0) {
     fetchRecapFromSheets();
   }
   if (tabName === 'monitoring') {
+    syncProctorPinFromCloud();
     fetchLockedStudents();
   }
 
@@ -1124,6 +1300,386 @@ function switchAdminTab(tabName) {
   refreshIcons();
 }
 
+// Aksi Cepat Kartu Metrik Operasional
+function filterRecapByPassingGrade() {
+  switchAdminTab('recap');
+  const sortEl = document.getElementById('sortRecapBy');
+  if (sortEl) sortEl.value = 'score_desc';
+  applyRecapFilters();
+}
+
+function inspectDraftReadiness() {
+  const incompleteIdx = adminQuestions.findIndex(q => {
+    const hasContent = (q.text && q.text.trim() !== '') || (q.image && q.image.trim() !== '');
+    const hasAnswer = Array.isArray(q.answer) && q.answer.length > 0;
+    return !hasContent || !hasAnswer;
+  });
+
+  switchAdminTab('questions');
+  if (incompleteIdx !== -1) {
+    alert(`Butir Soal Nomor ${incompleteIdx + 1} belum memiliki teks/gambar soal atau kunci jawaban. Silakan lengkapi.`);
+  }
+}
+
+function scrollToPublishedPackets() {
+  const card = document.getElementById('adminActivePacketsCard');
+  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ==================== KALENDER SKALA BESAR + DOT WARNA + LEGENDA SAMPING ====================
+function changeDashboardCalendarMonth(delta) {
+  selectedCalDateKey = '';
+  dashboardCalDate = new Date(dashboardCalDate.getFullYear(), dashboardCalDate.getMonth() + delta, 1);
+  renderDashboardCalendar();
+}
+
+function resetDashboardCalendarToday() {
+  selectedCalDateKey = '';
+  dashboardCalDate = new Date();
+  renderDashboardCalendar();
+}
+
+function selectCalendarDateFilter(dateKey) {
+  selectedCalDateKey = selectedCalDateKey === dateKey ? '' : dateKey;
+  renderDashboardCalendar();
+}
+
+function clearCalendarDateFilter() {
+  selectedCalDateKey = '';
+  renderDashboardCalendar();
+}
+
+function renderDashboardCalendar() {
+  const grid = document.getElementById('dashboardCalendarGrid');
+  const titleEl = document.getElementById('calMonthYearTitle');
+  const legendListEl = document.getElementById('dashboardCalendarLegendList');
+  const legendSubEl = document.getElementById('calLegendSubtitle');
+  const resetFilterBtn = document.getElementById('btnResetCalDateFilter');
+  if (!grid || !titleEl) return;
+
+  const year = dashboardCalDate.getFullYear();
+  const month = dashboardCalDate.getMonth();
+  titleEl.innerText = dashboardCalDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+
+  const firstDayOfMonth = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const daysInPrevMonth = new Date(year, month, 0).getDate();
+
+  const today = new Date();
+  const eventsByDate = {};
+  const monthSessions = [];
+
+  availablePackets.forEach((pkt, pktIdx) => {
+    if (!pkt.startTime) return;
+    const d = new Date(pkt.startTime);
+    if (isNaN(d.getTime())) return;
+
+    const color = SESSION_DOT_PALETTE[pktIdx % SESSION_DOT_PALETTE.length];
+    const dateKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    const startStr = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    let endStr = 'Selesai';
+    if (pkt.endTime) {
+      const dEnd = new Date(pkt.endTime);
+      if (!isNaN(dEnd.getTime())) {
+        endStr = dEnd.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      }
+    }
+
+    const sessionObj = {
+      dateKey,
+      dayNumber: d.getDate(),
+      dateLabel: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }),
+      timeRange: `${startStr} – ${endStr} WIB`,
+      title: pkt.title || 'Paket Ujian',
+      targetClass: pkt.targetClass || '-',
+      token: pkt.token || '-',
+      color
+    };
+
+    if (!eventsByDate[dateKey]) eventsByDate[dateKey] = [];
+    eventsByDate[dateKey].push(sessionObj);
+
+    if (d.getFullYear() === year && d.getMonth() === month) {
+      monthSessions.push(sessionObj);
+    }
+  });
+
+  // Render 42 sel (6 baris penuh x 7 hari) agar kalender selalu utuh
+  let cellsHtml = '';
+  const totalCells = 42;
+
+  for (let i = 0; i < totalCells; i++) {
+    let dayNum = 0;
+    let isOther = false;
+    let cellYear = year;
+    let cellMonth = month;
+
+    if (i < firstDayOfMonth) {
+      dayNum = daysInPrevMonth - firstDayOfMonth + i + 1;
+      isOther = true;
+      cellMonth = month - 1;
+      if (cellMonth < 0) { cellMonth = 11; cellYear--; }
+    } else if (i >= firstDayOfMonth + daysInMonth) {
+      dayNum = i - (firstDayOfMonth + daysInMonth) + 1;
+      isOther = true;
+      cellMonth = month + 1;
+      if (cellMonth > 11) { cellMonth = 0; cellYear++; }
+    } else {
+      dayNum = i - firstDayOfMonth + 1;
+    }
+
+    const isToday = !isOther &&
+      dayNum === today.getDate() &&
+      month === today.getMonth() &&
+      year === today.getFullYear();
+
+    const dateKey = `${cellYear}-${cellMonth}-${dayNum}`;
+    const isSelected = selectedCalDateKey === dateKey;
+    const evs = eventsByDate[dateKey] || [];
+
+    const dotsHtml = evs.length > 0
+      ? `<div class="cal-dots-wrap">${evs.map(ev => `<span class="cal-session-dot" style="background:${ev.color};" title="${ev.title} (${ev.timeRange})"></span>`).join('')}</div>`
+      : '';
+
+    cellsHtml += `
+      <div class="cal-day-cell ${isOther ? 'other-month' : ''} ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''}" onclick="selectCalendarDateFilter('${dateKey}')">
+        <span class="cal-day-num">${dayNum}</span>
+        ${dotsHtml}
+      </div>
+    `;
+  }
+
+  grid.innerHTML = cellsHtml;
+
+  // Render Legenda di Sebelah Kalender
+  if (legendListEl) {
+    monthSessions.sort((a, b) => a.dayNumber - b.dayNumber);
+    const visibleSessions = selectedCalDateKey
+      ? (eventsByDate[selectedCalDateKey] || [])
+      : monthSessions;
+
+    if (resetFilterBtn) {
+      resetFilterBtn.classList.toggle('hidden', !selectedCalDateKey);
+    }
+    if (legendSubEl) {
+      legendSubEl.innerText = selectedCalDateKey
+        ? `Menampilkan sesi pada tanggal terpilih (${visibleSessions.length} sesi):`
+        : `Total ${monthSessions.length} sesi terjadwal bulan ini:`;
+    }
+
+    if (visibleSessions.length === 0) {
+      legendListEl.innerHTML = `<p class="muted-text" style="font-size:0.78rem; padding:8px 0;">Tidak ada sesi ujian terjadwal pada periode ini.</p>`;
+    } else {
+      legendListEl.innerHTML = visibleSessions.map(s => `
+        <div class="cal-legend-item">
+          <span class="cal-legend-swatch" style="background:${s.color};"></span>
+          <div class="cal-legend-info">
+            <strong>${s.title}</strong>
+            <div class="cal-legend-meta">${s.dateLabel} • ${s.timeRange}</div>
+            <div class="cal-legend-meta">Kelas ${s.targetClass} • Token: <strong>${s.token}</strong></div>
+          </div>
+        </div>
+      `).join('');
+    }
+  }
+}
+
+// ==================== LOG AKTIVITAS PESERTA (MEMANJANG + SEDANG MENGERJAKAN) ====================
+function getInProgressStudentsList() {
+  const completedKeys = new Set(
+    allRecapRows.map(r => `${(r.name || '').trim().toLowerCase()}|${(r.packetTitle || '').trim().toLowerCase()}`)
+  );
+
+  return allActiveSessions.filter(s => {
+    const st = String(s.status || '').toUpperCase();
+    if (st === 'COMPLETED') return false;
+    const key = `${(s.studentName || '').trim().toLowerCase()}|${(s.packetTitle || '').trim().toLowerCase()}`;
+    if (completedKeys.has(key)) return false;
+
+    // Anggap masih aktif jika heartbeat masuk dalam 3 jam terakhir
+    const updatedMs = Number(s.updatedAtMs) || 0;
+    if (updatedMs > 0 && Date.now() - updatedMs > 3 * 60 * 60 * 1000) return false;
+    return true;
+  });
+}
+
+function renderDashboardActivityFeed() {
+  const feedEl = document.getElementById('dashboardActivityFeed');
+  if (!feedEl) return;
+
+  const filterVal = document.getElementById('filterActivityStatus')?.value || 'ALL';
+  const combined = [];
+
+  // 1. Peserta yang masih berada di dalam sesi & sedang mengerjakan
+  getInProgressStudentsList().forEach(s => {
+    const isLockedNow = String(s.status || '').toUpperCase() === 'LOCKED';
+    combined.push({
+      name: s.studentName || 'Peserta',
+      meta: `${s.stuClass || '-'} • ${s.school || '-'}`,
+      detail: `${s.packetTitle || 'Tryout'} • Progres ${s.answeredCount ?? 0}/${s.totalQuestions ?? 0} soal (Sisa ±${s.remainingMinutes ?? '-'}m)`,
+      time: s.timestamp || 'Aktif sekarang',
+      type: isLockedNow ? 'lock' : 'active',
+      statusText: isLockedNow ? 'Layar Terkunci (Sesi Aktif)' : 'Sedang Mengerjakan'
+    });
+  });
+
+  // 2. Peserta yang terkena kunci layar
+  allLockedRows.slice(0, 12).forEach(l => {
+    combined.push({
+      name: l.studentName || 'Peserta',
+      meta: `${l.stuClass || '-'} • ${l.school || '-'}`,
+      detail: `${l.packetTitle || 'Tryout'} • Pelanggaran ${l.violations}x`,
+      time: l.timestamp || '-',
+      type: 'lock',
+      statusText: l.lockStatus === 'LOCKED' ? 'Layar Terkunci' : 'Kunci Dibuka'
+    });
+  });
+
+  // 3. Peserta yang sudah selesai ujian
+  allRecapRows.slice(0, 20).forEach(r => {
+    combined.push({
+      name: r.name || 'Peserta',
+      meta: `${r.stuClass || '-'} • ${r.school || '-'}`,
+      detail: `${r.packetTitle || 'Tryout'} • Nilai ${r.score} (${r.durationFormatted || '-'})`,
+      time: r.timestamp || '-',
+      type: 'done',
+      statusText: 'Selesai Ujian'
+    });
+  });
+
+  const filtered = filterVal === 'ALL'
+    ? combined
+    : combined.filter(item => item.type.toUpperCase() === filterVal);
+
+  if (filtered.length === 0) {
+    feedEl.innerHTML = `<p class="muted-text" style="text-align:center; padding:24px;">Belum ada aktivitas peserta pada kategori ini.</p>`;
+    return;
+  }
+
+  feedEl.innerHTML = filtered.slice(0, 30).map(item => {
+    const initial = (item.name || 'P').charAt(0).toUpperCase();
+    let badgeClass = 'activity-badge-done';
+    let badgeIcon = '✓';
+    if (item.type === 'active') {
+      badgeClass = 'activity-badge-active';
+      badgeIcon = '●';
+    } else if (item.type === 'lock') {
+      badgeClass = 'activity-badge-lock';
+      badgeIcon = '⚠';
+    }
+
+    return `
+      <div class="activity-item-row">
+        <div class="activity-left-group">
+          <div class="activity-avatar">${initial}</div>
+          <div class="activity-content">
+            <div class="activity-top-line">
+              <strong>${item.name}</strong>
+              <span class="muted-text" style="font-size:0.73rem;">(${item.meta})</span>
+            </div>
+            <div class="muted-text" style="font-size:0.77rem;">${item.detail}</div>
+          </div>
+        </div>
+        <div class="activity-right-status">
+          <span class="${badgeClass}">${badgeIcon} ${item.statusText}</span>
+          <span class="activity-time">${item.time}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ==================== AKSI PAKET TERPUBLIKASI: REVISI & DOWNLOAD ====================
+async function resolveFullPacketByIndex(pktIndex) {
+  const pkt = availablePackets[pktIndex];
+  if (!pkt) return null;
+
+  if (Array.isArray(pkt.questions) && pkt.questions.length > 0) {
+    return pkt;
+  }
+
+  if (pkt.file) {
+    const res = await fetch(`paket/${pkt.file}?t=${Date.now()}`);
+    if (res.ok) {
+      return await res.json();
+    }
+  }
+  return pkt;
+}
+
+function loadPacketIntoAdminEditor(data) {
+  document.getElementById('admTitle').value = data.title || '';
+  document.getElementById('admTargetClass').value = ALLOWED_CLASSES.includes(data.targetClass) ? data.targetClass : '6 SD';
+  document.getElementById('admStartTime').value = data.startTime || '';
+  document.getElementById('admEndTime').value = data.endTime || '';
+  document.getElementById('admDuration').value = data.duration || 60;
+  document.getElementById('admOptionCount').value = data.optionCount || 4;
+  document.getElementById('admToken').value = data.token || 'TRYOUT6A';
+  document.getElementById('admMcmaRule').value = data.mcmaRule || 'all_or_nothing';
+
+  const showScoreEl = document.getElementById('admShowScoreToStudent');
+  if (showScoreEl) {
+    showScoreEl.value = data.showScoreToStudent ? 'true' : 'false';
+  }
+
+  adminSubjects = (data.subjects && data.subjects.length) ? [...data.subjects] : ['Umum'];
+  renderAdminSubjectChips();
+
+  adminQuestions = (data.questions || []).map(q => ({
+    type: q.type || 'single',
+    subject: q.subject || adminSubjects[0],
+    isHots: !!q.isHots,
+    text: q.text || '',
+    image: q.image || '',
+    options: q.options || ['', '', '', '', ''],
+    categories: q.categories || ['Benar', 'Salah'],
+    statements: q.statements || ['', '', ''],
+    answer: q.answer || (q.type === 'category' ? ['Benar', 'Benar', 'Benar'] : ['A']),
+    points: q.points || 2.5
+  }));
+
+  renderAdminQuestions();
+}
+
+async function revisePublishedPacket(pktIndex) {
+  try {
+    const fullPacket = await resolveFullPacketByIndex(pktIndex);
+    if (!fullPacket) return;
+
+    loadPacketIntoAdminEditor(fullPacket);
+    switchAdminTab('settings');
+    alert(`Paket "${fullPacket.title}" berhasil dimuat ke editor untuk direvisi. Setelah selesai mengedit, publikasikan kembali dengan token yang sama untuk memperbarui paket.`);
+  } catch (_) {
+    alert('Gagal memuat isi soal paket untuk direvisi.');
+  }
+}
+
+async function downloadPublishedPacket(pktIndex) {
+  try {
+    const fullPacket = await resolveFullPacketByIndex(pktIndex);
+    if (!fullPacket) return;
+
+    const cleanCopy = { ...fullPacket };
+    delete cleanCopy.source;
+
+    const slug = (cleanCopy.title || 'paket-tryout')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+
+    const blob = new Blob([JSON.stringify(cleanCopy, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug || 'paket-tryout'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (_) {
+    alert('Gagal mengunduh file JSON paket.');
+  }
+}
+
+// ==================== PENGATURAN PAKET & EDITOR SOAL ====================
 function renderAdminSubjectChips() {
   const container = document.getElementById('adminSubjectsList');
   if (!container) return;
@@ -1170,21 +1726,89 @@ function updateAdminDashboardStats() {
   });
 
   const sideBadge = document.getElementById('sideQCountBadge');
-  const dashQ = document.getElementById('dashDraftQCount');
-  const dashHots = document.getElementById('dashDraftHotsCount');
-  const dashTok = document.getElementById('dashDraftToken');
-  const dashDur = document.getElementById('dashDraftDuration');
-  const dashInstalled = document.getElementById('dashInstalledCount');
+  const sideRecapBadge = document.getElementById('sideRecapCountBadge');
+  if (sideBadge) sideBadge.innerText = qCount;
+  if (sideRecapBadge) sideRecapBadge.innerText = allRecapRows.length;
+
+  // 1. Layar Terkunci
+  const activeLocksCount = allLockedRows.filter(item => item.lockStatus === 'LOCKED').length;
+  const dashLocked = document.getElementById('dashMetricLocked');
+  const dashLockedSub = document.getElementById('dashMetricLockedSub');
+  if (dashLocked) dashLocked.innerText = activeLocksCount;
+  if (dashLockedSub) {
+    dashLockedSub.innerText = activeLocksCount > 0
+      ? `${activeLocksCount} peserta menunggu buka kunci`
+      : 'Semua peserta aman';
+  }
+
+  // 2. Sedang Mengerjakan
+  const activeStudentsCount = getInProgressStudentsList().length;
+  const dashInProg = document.getElementById('dashMetricInProgress');
+  const dashInProgSub = document.getElementById('dashMetricInProgressSub');
+  if (dashInProg) dashInProg.innerText = activeStudentsCount;
+  if (dashInProgSub) {
+    dashInProgSub.innerText = activeStudentsCount > 0
+      ? 'Aktif mengerjakan di ruang CBT'
+      : 'Tidak ada sesi berlangsung';
+  }
+
+  // 3. Ujian Selesai & Rata-rata Durasi
+  const dashCompleted = document.getElementById('dashMetricCompleted');
+  const dashCompletedSub = document.getElementById('dashMetricCompletedSub');
+  if (dashCompleted) dashCompleted.innerText = allRecapRows.length;
+  if (dashCompletedSub) {
+    const validDurs = allRecapRows.map(r => Number(r.durationSeconds)).filter(sec => sec > 0 && sec < 999999);
+    if (validDurs.length > 0) {
+      const avgSec = Math.round(validDurs.reduce((a, b) => a + b, 0) / validDurs.length);
+      dashCompletedSub.innerText = `Rata-rata durasi: ${formatDurationSeconds(avgSec)}`;
+    } else {
+      dashCompletedSub.innerText = 'Rata-rata durasi: -';
+    }
+  }
+
+  // 4. Tingkat Tuntas (KKM >= 75) & Rata-rata Skor
+  const dashPassRate = document.getElementById('dashMetricPassRate');
+  const dashAvgSub = document.getElementById('dashMetricAvgSub');
+  if (allRecapRows.length > 0) {
+    const passedCount = allRecapRows.filter(r => (Number(r.score) || 0) >= 75).length;
+    const passPct = Math.round((passedCount / allRecapRows.length) * 100);
+    const avgVal = (allRecapRows.reduce((s, r) => s + (Number(r.score) || 0), 0) / allRecapRows.length).toFixed(1);
+    if (dashPassRate) dashPassRate.innerText = `${passPct}%`;
+    if (dashAvgSub) dashAvgSub.innerText = `${passedCount}/${allRecapRows.length} tuntas • Rata-rata ${avgVal}`;
+  } else {
+    if (dashPassRate) dashPassRate.innerText = '0%';
+    if (dashAvgSub) dashAvgSub.innerText = 'Rata-rata skor: 0';
+  }
+
+  // 5. Kesiapan Draft Soal
+  const dashReadiness = document.getElementById('dashDraftReadiness');
+  const dashReadinessSub = document.getElementById('dashDraftReadinessSub');
+  if (qCount > 0) {
+    const readyCount = adminQuestions.filter(q => {
+      const hasBody = (q.text && q.text.trim() !== '') || (q.image && q.image.trim() !== '');
+      const hasKey = Array.isArray(q.answer) && q.answer.length > 0;
+      return hasBody && hasKey;
+    }).length;
+    const readyPct = Math.round((readyCount / qCount) * 100);
+    if (dashReadiness) dashReadiness.innerText = `${readyPct}%`;
+    if (dashReadinessSub) dashReadinessSub.innerText = `${readyCount}/${qCount} siap • ${hotsCount} soal HOTS`;
+  } else {
+    if (dashReadiness) dashReadiness.innerText = '0%';
+    if (dashReadinessSub) dashReadinessSub.innerText = 'Belum ada butir soal';
+  }
+
+  // 6. Sesi Token Live
+  const liveTokens = availablePackets.filter(p => isPacketScheduledNow(p).active).length;
+  const dashLiveTokens = document.getElementById('dashLiveTokensCount');
+  const dashLiveTokensSub = document.getElementById('dashLiveTokensSub');
+  if (dashLiveTokens) dashLiveTokens.innerText = liveTokens;
+  if (dashLiveTokensSub) dashLiveTokensSub.innerText = `dari ${availablePackets.length} paket terpasang`;
+
+  // Preview Tab Publikasi
   const pubTitle = document.getElementById('pubPreviewTitle');
   const pubMeta = document.getElementById('pubPreviewMeta');
   const pubSched = document.getElementById('pubPreviewSchedule');
 
-  if (sideBadge) sideBadge.innerText = qCount;
-  if (dashQ) dashQ.innerText = `${qCount} Soal`;
-  if (dashHots) dashHots.innerText = `${hotsCount} Soal HOTS`;
-  if (dashTok) dashTok.innerText = token;
-  if (dashDur) dashDur.innerText = `Kelas ${targetClass} • ${duration}m`;
-  if (dashInstalled) dashInstalled.innerText = `${availablePackets.length} Paket`;
   if (pubTitle) pubTitle.innerText = title;
   if (pubMeta) pubMeta.innerText = `Kelas ${targetClass} • ${qCount} Soal (${hotsCount} HOTS) • ${duration} Menit • Token: ${token}`;
   if (pubSched) {
@@ -1193,24 +1817,34 @@ function updateAdminDashboardStats() {
       : 'Jadwal Tayang: Langsung aktif tanpa batas waktu';
   }
 
+  // Daftar Paket Terpublikasi + Tombol Revisi & Download
   const listEl = document.getElementById('dashActivePacketsList');
   if (listEl) {
     if (!availablePackets || availablePackets.length === 0) {
       listEl.innerHTML = `<p class="muted-text">Belum ada paket terpublikasi.</p>`;
     } else {
-      listEl.innerHTML = availablePackets.map(p => {
+      listEl.innerHTML = availablePackets.map((p, idx) => {
         const qLen = p.questionCount || (p.questions ? p.questions.length : 0);
         const pDur = getEffectivePacketDurationMinutes(p);
         return `
           <div class="dash-packet-row">
-            <div>
+            <div class="dash-packet-info">
               <strong>${p.title}</strong>
               <div class="muted-text">Token: <strong>${p.token || '-'}</strong> → Kelas ${p.targetClass || '6 SD'}</div>
             </div>
-            <span class="tag-mini">${qLen} Soal • ${pDur}m</span>
+            <div class="dash-packet-actions">
+              <span class="tag-mini">${qLen} Soal • ${pDur}m</span>
+              <button type="button" class="btn-packet-action" onclick="revisePublishedPacket(${idx})" title="Muat paket ini ke editor untuk direvisi">
+                <i data-lucide="pencil"></i> Revisi
+              </button>
+              <button type="button" class="btn-packet-action" onclick="downloadPublishedPacket(${idx})" title="Unduh file JSON paket ini">
+                <i data-lucide="download"></i> Download
+              </button>
+            </div>
           </div>
         `;
       }).join('');
+      refreshIcons();
     }
   }
 }
@@ -1377,6 +2011,7 @@ function renderAdminQuestions() {
           <button
             type="button"
             class="btn-hots-field ${q.isHots ? 'active' : ''}"
+            aria-pressed="${q.isHots ? 'true' : 'false'}"
             onclick="toggleAdminQuestionHots(${idx})"
           >
             <span class="hots-check-box">${q.isHots ? '✓' : ''}</span>
@@ -1387,7 +2022,7 @@ function renderAdminQuestions() {
 
       <div class="form-group">
         <label>Teks Soal / Pengantar (Opsional jika pakai lembar cetak PDF)</label>
-        <textarea rows="2" placeholder="Ketik teks soal atau kosongkan..." onchange="adminQuestions[${idx}].text = this.value">${q.text || ''}</textarea>
+        <textarea rows="2" placeholder="Ketik teks soal atau kosongkan..." onchange="adminQuestions[${idx}].text = this.value; updateAdminDashboardStats();">${q.text || ''}</textarea>
       </div>
 
       <div class="form-group">
@@ -1496,10 +2131,12 @@ function buildPacketObject() {
   const targetClass = document.getElementById('admTargetClass').value || '6 SD';
   const startTime = document.getElementById('admStartTime').value || '';
   const endTime = document.getElementById('admEndTime').value || '';
-  const duration = parseInt(document.getElementById('admDuration').value) || 60;
+  const rawDuration = parseInt(document.getElementById('admDuration').value) || 60;
+  const duration = getEffectivePacketDurationMinutes({ duration: rawDuration, startTime, endTime });
   const optionCount = parseInt(document.getElementById('admOptionCount').value) || 4;
   const token = document.getElementById('admToken').value.trim().toUpperCase() || 'TRYOUT6A';
   const mcmaRule = document.getElementById('admMcmaRule').value;
+  const showScoreToStudent = document.getElementById('admShowScoreToStudent')?.value === 'true';
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
   const uniqueSubjects = [...new Set(adminQuestions.map(q => q.subject || adminSubjects[0]))];
@@ -1517,6 +2154,7 @@ function buildPacketObject() {
       optionCount,
       token,
       mcmaRule,
+      showScoreToStudent,
       subjects: uniqueSubjects,
       questionCount: adminQuestions.length,
       questions: adminQuestions.map(q => {
@@ -1628,32 +2266,7 @@ function importPacketJson(event) {
   reader.onload = function (e) {
     try {
       const data = JSON.parse(e.target.result);
-      document.getElementById('admTitle').value = data.title || '';
-      document.getElementById('admTargetClass').value = ALLOWED_CLASSES.includes(data.targetClass) ? data.targetClass : '6 SD';
-      document.getElementById('admStartTime').value = data.startTime || '';
-      document.getElementById('admEndTime').value = data.endTime || '';
-      document.getElementById('admDuration').value = data.duration || 60;
-      document.getElementById('admOptionCount').value = data.optionCount || 4;
-      document.getElementById('admToken').value = data.token || 'TRYOUT6A';
-      document.getElementById('admMcmaRule').value = data.mcmaRule || 'all_or_nothing';
-
-      adminSubjects = (data.subjects && data.subjects.length) ? data.subjects : ['Umum'];
-      renderAdminSubjectChips();
-
-      adminQuestions = (data.questions || []).map(q => ({
-        type: q.type || 'single',
-        subject: q.subject || adminSubjects[0],
-        isHots: !!q.isHots,
-        text: q.text || '',
-        image: q.image || '',
-        options: q.options || ['', '', '', '', ''],
-        categories: q.categories || ['Benar', 'Salah'],
-        statements: q.statements || ['', '', ''],
-        answer: q.answer || (q.type === 'category' ? ['Benar', 'Benar', 'Benar'] : ['A']),
-        points: q.points || 2.5
-      }));
-
-      renderAdminQuestions();
+      loadPacketIntoAdminEditor(data);
       switchAdminTab('questions');
       alert('Paket soal berhasil dimuat untuk diedit!');
     } catch (_) {
@@ -1663,51 +2276,210 @@ function importPacketJson(event) {
   reader.readAsText(file);
 }
 
+// ==================== FITUR MODE PILIH & HAPUS DATA (REKAP & MONITORING) ====================
+function getTableDataset(type) {
+  return type === 'lock' ? allLockedRows : getPaginatedRecapRows();
+}
+
+function getRowUniqueKey(type, item, index) {
+  if (type === 'lock') {
+    return String(item.sessionId || `${item.studentName || ''}_${item.timestamp || ''}_${index}`);
+  }
+  return String(item.rowIndex ?? `${item.name || ''}_${item.timestamp || ''}_${index}`);
+}
+
+function toggleTableDeleteMode(type) {
+  const state = deleteModeState[type];
+  if (!state) return;
+
+  state.active = !state.active;
+  state.selectedIds.clear();
+
+  const bar = document.getElementById(`deleteActionBar-${type}`);
+  const selectAllEl = document.getElementById(`selectAll-${type}`);
+  if (bar) bar.classList.toggle('hidden', !state.active);
+  if (selectAllEl) selectAllEl.checked = false;
+
+  updateSelectedCountLabel(type);
+
+  if (type === 'lock') {
+    renderLockedStudentsTable();
+  } else {
+    renderRecapTable();
+  }
+  refreshIcons();
+}
+
+function toggleRowSelection(type, rowKey, checked) {
+  const state = deleteModeState[type];
+  if (!state) return;
+
+  if (checked) state.selectedIds.add(rowKey);
+  else state.selectedIds.delete(rowKey);
+
+  const rows = getTableDataset(type);
+  const selectAllEl = document.getElementById(`selectAll-${type}`);
+  if (selectAllEl) {
+    selectAllEl.checked = rows.length > 0 && state.selectedIds.size === rows.length;
+  }
+  updateSelectedCountLabel(type);
+}
+
+function toggleSelectAllRows(type, checked) {
+  const state = deleteModeState[type];
+  if (!state) return;
+
+  state.selectedIds.clear();
+  if (checked) {
+    const rows = getTableDataset(type);
+    rows.forEach((item, idx) => {
+      state.selectedIds.add(getRowUniqueKey(type, item, idx));
+    });
+  }
+
+  document.querySelectorAll(`.row-select-checkbox[data-delete-type="${type}"]`).forEach(cb => {
+    cb.checked = checked;
+  });
+  updateSelectedCountLabel(type);
+}
+
+function updateSelectedCountLabel(type) {
+  const labelEl = document.getElementById(`selectedCount-${type}`);
+  if (labelEl) {
+    labelEl.innerText = deleteModeState[type]?.selectedIds.size || 0;
+  }
+}
+
+async function deleteSelectedRows(type) {
+  const state = deleteModeState[type];
+  if (!state || state.selectedIds.size === 0) {
+    alert('Pilih minimal satu data terlebih dahulu sebelum menghapus.');
+    return;
+  }
+
+  const totalSelected = state.selectedIds.size;
+  if (!confirm(`Yakin ingin menghapus ${totalSelected} data terpilih?`)) return;
+
+  const keysToDelete = Array.from(state.selectedIds);
+
+  if (type === 'lock') {
+    allLockedRows = allLockedRows.filter(
+      (item, idx) => !keysToDelete.includes(getRowUniqueKey('lock', item, idx))
+    );
+    state.selectedIds.clear();
+    const selectAllEl = document.getElementById('selectAll-lock');
+    if (selectAllEl) selectAllEl.checked = false;
+    renderLockedStudentsTable();
+    renderDashboardActivityFeed();
+    updateAdminDashboardStats();
+  } else {
+    allRecapRows = allRecapRows.filter(
+      (item, idx) => !keysToDelete.includes(getRowUniqueKey('recap', item, idx))
+    );
+    state.selectedIds.clear();
+    const selectAllEl = document.getElementById('selectAll-recap');
+    if (selectAllEl) selectAllEl.checked = false;
+    applyRecapFilters();
+    renderDashboardActivityFeed();
+    updateAdminDashboardStats();
+  }
+
+  updateSelectedCountLabel(type);
+
+  try {
+    await fetch(DEFAULT_GOOGLE_SCRIPT_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: type === 'lock' ? 'delete_lock_records' : 'delete_result_records',
+        keys: keysToDelete
+      })
+    });
+  } catch (_) {}
+}
+
 // ==================== 5. MONITORING & REMOTE UNLOCK ADMIN ====================
 async function fetchLockedStudents() {
   const tbody = document.getElementById('lockedStudentsTableBody');
   const badge = document.getElementById('sideLockedCountBadge');
+  const isDel = deleteModeState.lock.active;
+  const colSpan = isDel ? 8 : 7;
   if (!tbody) return;
 
-  tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px;">Memeriksa status keamanan peserta...</td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center; padding:18px;">Memeriksa status keamanan peserta...</td></tr>`;
 
   try {
     const res = await fetch(`${DEFAULT_GOOGLE_SCRIPT_URL}?action=get_locked_students&t=${Date.now()}`);
     const data = await res.json();
-    const list = (data.status === 'ok' && Array.isArray(data.locks)) ? data.locks : [];
-
-    const activeLocks = list.filter(item => item.lockStatus === 'LOCKED');
-    if (badge) badge.innerText = activeLocks.length;
-
-    if (list.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:22px; color:var(--text-muted);">Belum ada pelanggaran keluar tab / layar terkunci.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = list.map(item => {
-      const isLocked = item.lockStatus === 'LOCKED';
-      const statusHtml = isLocked
-        ? `<span class="tab-badge-warn">TERKUNCI</span>`
-        : `<span class="tab-badge-ok">DIBUKA</span>`;
-      const actionHtml = isLocked
-        ? `<button type="button" class="btn-primary-sm" onclick="remoteUnlockStudent('${item.sessionId}')">Buka Kunci</button>`
-        : `<span class="muted-text">Selesai</span>`;
-
-      return `
-        <tr>
-          <td>${item.timestamp}</td>
-          <td><strong>${item.studentName}</strong></td>
-          <td>${item.stuClass} • ${item.school}</td>
-          <td>${item.packetTitle}</td>
-          <td><strong style="color:#dc2626;">${item.violations}x</strong></td>
-          <td>${statusHtml}</td>
-          <td>${actionHtml}</td>
-        </tr>
-      `;
-    }).join('');
+    allLockedRows = (data.status === 'ok' && Array.isArray(data.locks)) ? data.locks : [];
+    renderLockedStudentsTable();
+    renderDashboardActivityFeed();
+    updateAdminDashboardStats();
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px; color:var(--primary);">Gagal memuat monitoring. Pastikan Apps Script mendukung action=get_locked_students.</td></tr>`;
+    if (badge) badge.innerText = '0';
+    tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center; padding:18px; color:var(--primary);">Gagal memuat monitoring. Pastikan Apps Script mendukung action=get_locked_students.</td></tr>`;
   }
+}
+
+function renderLockedStudentsTable() {
+  const thead = document.getElementById('lockedStudentsTableHead');
+  const tbody = document.getElementById('lockedStudentsTableBody');
+  const badge = document.getElementById('sideLockedCountBadge');
+  if (!tbody) return;
+
+  const isDel = deleteModeState.lock.active;
+  const colSpan = isDel ? 8 : 7;
+
+  if (thead) {
+    thead.innerHTML = `
+      <tr>
+        ${isDel ? '<th style="width:42px; text-align:center;">Pilih</th>' : ''}
+        <th>Waktu Terkunci</th>
+        <th>Nama Siswa</th>
+        <th>Kelas / Sekolah</th>
+        <th>Paket Ujian</th>
+        <th>Pelanggaran</th>
+        <th>Status</th>
+        <th>Aksi Pengawas</th>
+      </tr>
+    `;
+  }
+
+  const activeLocks = allLockedRows.filter(item => item.lockStatus === 'LOCKED');
+  if (badge) badge.innerText = activeLocks.length;
+
+  if (allLockedRows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center; padding:22px; color:var(--text-muted);">Belum ada pelanggaran keluar tab / layar terkunci.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = allLockedRows.map((item, idx) => {
+    const rowKey = getRowUniqueKey('lock', item, idx);
+    const safeKey = rowKey.replace(/'/g, "\\'");
+    const isChecked = deleteModeState.lock.selectedIds.has(rowKey) ? 'checked' : '';
+    const isLocked = item.lockStatus === 'LOCKED';
+
+    const statusHtml = isLocked
+      ? `<span class="tab-badge-warn">TERKUNCI</span>`
+      : `<span class="tab-badge-ok">DIBUKA</span>`;
+    const actionHtml = isLocked
+      ? `<button type="button" class="btn-primary-sm" onclick="remoteUnlockStudent('${item.sessionId}')">Buka Kunci</button>`
+      : `<span class="muted-text">Selesai</span>`;
+
+    return `
+      <tr>
+        ${isDel ? `<td style="text-align:center;"><input type="checkbox" class="row-select-checkbox" data-delete-type="lock" ${isChecked} onchange="toggleRowSelection('lock', '${safeKey}', this.checked)" /></td>` : ''}
+        <td>${item.timestamp}</td>
+        <td><strong>${item.studentName}</strong></td>
+        <td>${item.stuClass} • ${item.school}</td>
+        <td>${item.packetTitle}</td>
+        <td><strong style="color:#dc2626;">${item.violations}x</strong></td>
+        <td>${statusHtml}</td>
+        <td>${actionHtml}</td>
+      </tr>
+    `;
+  }).join('');
 }
 
 async function remoteUnlockStudent(sessionId) {
@@ -1727,10 +2499,11 @@ async function remoteUnlockStudent(sessionId) {
   }
 }
 
-// ==================== 6. REKAP NILAI, PERINGKAT OTOMATIS & EKSPOR EXCEL ====================
+// ==================== 6. REKAP NILAI, SEARCH INSTAN, PAGINATION & PRINT ====================
 async function fetchRecapFromSheets() {
   const btn = document.getElementById('btnFetchRecap');
   const tbody = document.getElementById('recapTableBody');
+  const colSpan = deleteModeState.recap.active ? 12 : 11;
 
   const oriHtml = btn ? btn.innerHTML : '';
   if (btn) {
@@ -1738,7 +2511,7 @@ async function fetchRecapFromSheets() {
     btn.innerText = 'Memuat...';
   }
   if (tbody) {
-    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:20px;">Mengambil data nilai dari Google Sheets...</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center; padding:20px;">Mengambil data nilai dari Google Sheets...</td></tr>`;
   }
 
   try {
@@ -1749,12 +2522,14 @@ async function fetchRecapFromSheets() {
       allRecapRows = data.rows;
       populateRecapFilterOptions();
       applyRecapFilters();
+      renderDashboardActivityFeed();
+      updateAdminDashboardStats();
     } else {
       throw new Error('Format data tidak valid');
     }
   } catch (err) {
     if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:20px; color:var(--primary);">Gagal memuat data. Pastikan Google Apps Script sudah di-deploy dengan akses "Anyone".</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center; padding:20px; color:var(--primary);">Gagal memuat data. Pastikan Google Apps Script sudah di-deploy dengan akses "Anyone".</td></tr>`;
     }
   } finally {
     if (btn) {
@@ -1782,20 +2557,46 @@ function populateRecapFilterOptions() {
     uniqueClasses.map(c => `<option value="${c}">${c}</option>`).join('');
 }
 
+function handleRecapSearch() {
+  recapCurrentPage = 1;
+  applyRecapFilters();
+}
+
+function changeRecapPageSize() {
+  const sel = document.getElementById('recapPageSize');
+  recapPageSize = parseInt(sel ? sel.value : '10') || 10;
+  recapCurrentPage = 1;
+  renderRecapTable();
+}
+
+function goToRecapPage(pageNum) {
+  recapCurrentPage = pageNum;
+  renderRecapTable();
+}
+
+function getPaginatedRecapRows() {
+  const start = (recapCurrentPage - 1) * recapPageSize;
+  return filteredRecapRows.slice(start, start + recapPageSize);
+}
+
 function applyRecapFilters() {
-  const fPkt = document.getElementById('filterRecapPacket').value;
-  const fSch = document.getElementById('filterRecapSchool').value;
-  const fCls = document.getElementById('filterRecapClass').value;
-  const sortBy = document.getElementById('sortRecapBy').value;
+  const fPkt = document.getElementById('filterRecapPacket')?.value || '';
+  const fSch = document.getElementById('filterRecapSchool')?.value || '';
+  const fCls = document.getElementById('filterRecapClass')?.value || '';
+  const sortBy = document.getElementById('sortRecapBy')?.value || 'newest';
+  const searchKw = (document.getElementById('recapSearchInput')?.value || '').trim().toLowerCase();
 
   filteredRecapRows = allRecapRows.filter(r => {
     if (fPkt && r.packetTitle !== fPkt) return false;
     if (fSch && r.school !== fSch) return false;
     if (fCls && r.stuClass !== fCls) return false;
+    if (searchKw) {
+      const hay = `${r.name || ''} ${r.school || ''} ${r.stuClass || ''} ${r.packetTitle || ''}`.toLowerCase();
+      if (!hay.includes(searchKw)) return false;
+    }
     return true;
   });
 
-  // Tie-breaker Ranking LBB Cendekia: Skor Akhir DESC -> Benar HOTS DESC -> Waktu Pengerjaan Tercepat ASC
   if (sortBy === 'score_desc') {
     filteredRecapRows.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
@@ -1814,36 +2615,93 @@ function applyRecapFilters() {
     filteredRecapRows.sort((a, b) => b.rowIndex - a.rowIndex);
   }
 
+  recapCurrentPage = 1;
   renderRecapTable();
 }
 
 function renderRecapTable() {
+  const thead = document.getElementById('recapTableHead');
   const tbody = document.getElementById('recapTableBody');
   const countLabel = document.getElementById('recapCountLabel');
   const avgLabel = document.getElementById('recapAvgLabel');
+  const pageInfoEl = document.getElementById('recapPaginationInfo');
+  const pageControlsEl = document.getElementById('recapPaginationControls');
 
-  const count = filteredRecapRows.length;
-  const avg = count > 0
-    ? (filteredRecapRows.reduce((sum, r) => sum + (Number(r.score) || 0), 0) / count).toFixed(2)
+  const isDel = deleteModeState.recap.active;
+  const colSpan = isDel ? 12 : 11;
+
+  if (thead) {
+    thead.innerHTML = `
+      <tr>
+        ${isDel ? '<th style="width:42px; text-align:center;">Pilih</th>' : ''}
+        <th>No</th>
+        <th>Waktu</th>
+        <th>Paket Ujian</th>
+        <th>Nama Siswa</th>
+        <th>Sekolah</th>
+        <th>Kelas</th>
+        <th>Skor</th>
+        <th>Benar</th>
+        <th>HOTS</th>
+        <th>Durasi</th>
+        <th>Pelanggaran</th>
+      </tr>
+    `;
+  }
+
+  const totalCount = filteredRecapRows.length;
+  const avg = totalCount > 0
+    ? (filteredRecapRows.reduce((sum, r) => sum + (Number(r.score) || 0), 0) / totalCount).toFixed(2)
     : '0';
 
-  if (countLabel) countLabel.innerText = `Menampilkan ${count} data siswa`;
+  if (countLabel) countLabel.innerText = `Total ${totalCount} data siswa`;
   if (avgLabel) avgLabel.innerText = `Rata-rata Skor: ${avg}`;
 
+  const totalPages = Math.max(1, Math.ceil(totalCount / recapPageSize));
+  if (recapCurrentPage > totalPages) recapCurrentPage = totalPages;
+
+  const startIndex = (recapCurrentPage - 1) * recapPageSize;
+  const visibleRows = filteredRecapRows.slice(startIndex, startIndex + recapPageSize);
+
+  if (pageInfoEl) {
+    const showFrom = totalCount === 0 ? 0 : startIndex + 1;
+    const showTo = Math.min(startIndex + recapPageSize, totalCount);
+    pageInfoEl.innerText = `Showing ${showFrom} to ${showTo} of ${totalCount} entries`;
+  }
+
+  if (pageControlsEl) {
+    if (totalCount <= recapPageSize) {
+      pageControlsEl.innerHTML = '';
+    } else {
+      let btnsHtml = `<button type="button" class="page-num-btn" ${recapCurrentPage === 1 ? 'disabled' : ''} onclick="goToRecapPage(${recapCurrentPage - 1})">Previous</button>`;
+      for (let p = 1; p <= totalPages; p++) {
+        btnsHtml += `<button type="button" class="page-num-btn ${p === recapCurrentPage ? 'active' : ''}" onclick="goToRecapPage(${p})">${p}</button>`;
+      }
+      btnsHtml += `<button type="button" class="page-num-btn" ${recapCurrentPage === totalPages ? 'disabled' : ''} onclick="goToRecapPage(${recapCurrentPage + 1})">Next</button>`;
+      pageControlsEl.innerHTML = btnsHtml;
+    }
+  }
+
   if (!tbody) return;
-  if (count === 0) {
-    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:20px; color:var(--text-muted);">Tidak ada data yang sesuai filter.</td></tr>`;
+  if (totalCount === 0) {
+    tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center; padding:20px; color:var(--text-muted);">Tidak ada data yang sesuai filter atau pencarian.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = filteredRecapRows.map((r, i) => {
+  tbody.innerHTML = visibleRows.map((r, i) => {
+    const globalNumber = startIndex + i + 1;
+    const rowKey = getRowUniqueKey('recap', r, startIndex + i);
+    const safeKey = rowKey.replace(/'/g, "\\'");
+    const isChecked = deleteModeState.recap.selectedIds.has(rowKey) ? 'checked' : '';
+
     const tabBadge = r.tabSwitches > 0
       ? `<span class="tab-badge-warn">${r.tabSwitches}x Terkunci</span>`
       : `<span class="tab-badge-ok">Aman (0x)</span>`;
 
     return `
       <tr>
-        <td>${i + 1}</td>
+        ${isDel ? `<td style="text-align:center;"><input type="checkbox" class="row-select-checkbox" data-delete-type="recap" ${isChecked} onchange="toggleRowSelection('recap', '${safeKey}', this.checked)" /></td>` : ''}
+        <td>${globalNumber}</td>
         <td>${r.timestamp}</td>
         <td><strong>${r.packetTitle}</strong></td>
         <td>${r.name}</td>
@@ -1859,9 +2717,15 @@ function renderRecapTable() {
   }).join('');
 }
 
+function printRecapTable() {
+  document.body.classList.add('printing-recap');
+  window.print();
+  setTimeout(() => document.body.classList.remove('printing-recap'), 500);
+}
+
 function exportRecapToExcelCsv() {
   if (!filteredRecapRows || filteredRecapRows.length === 0) {
-    alert('Belum ada data nilai untuk diunduh. Klik "Tarik Data Nilai" terlebih dahulu.');
+    alert('Belum ada data nilai untuk diunduh. Klik "Refresh" terlebih dahulu.');
     return;
   }
 
@@ -1921,5 +2785,6 @@ function exportRecapToExcelCsv() {
 document.addEventListener('DOMContentLoaded', () => {
   loadAllAvailablePackets();
   renderProctorPinReminder();
+  syncProctorPinFromCloud();
   refreshIcons();
 });
