@@ -1043,27 +1043,17 @@ async function finalizeAndSubmitExam() {
     document.getElementById('resDurationUsed').innerText = durationFormatted;
 
     const bdBox = document.getElementById('resSectionBreakdown');
-    if (bdBox && (result.subjectScaledList.length > 1 || result.hotsTotalCount > 0)) {
-      let html = '';
-      if (result.subjectScaledList.length > 1) {
-        html += result.subjectScaledList.map(item => `
-          <div class="res-bd-row">
-            <span>Mapel: <strong>${item.subject}</strong></span>
-            <strong>Nilai ${item.scaled100} <small class="muted-text">(${Math.round(item.earned * 100) / 100}/${item.max})</small></strong>
-          </div>
-        `).join('');
-      }
-      if (result.hotsTotalCount > 0) {
-        html += `
-          <div class="res-bd-row" style="background:#fffbeb; border:1px solid #fde68a;">
-            <span style="color:#b45309;">Benar Soal <strong>HOTS</strong> (Tie-Breaker Ranking)</span>
-            <strong style="color:#b45309;">${result.hotsCorrectCount} / ${result.hotsTotalCount} Soal</strong>
-          </div>
-        `;
-      }
+    if (bdBox && result.subjectScaledList.length > 1) {
+      const html = result.subjectScaledList.map(item => `
+        <div class="res-bd-row">
+          <span>Mapel: <strong>${item.subject}</strong></span>
+          <strong>Nilai ${item.scaled100} <small class="muted-text">(${Math.round(item.earned * 100) / 100}/${item.max})</small></strong>
+        </div>
+      `).join('');
       bdBox.innerHTML = html;
       bdBox.classList.remove('hidden');
     } else if (bdBox) {
+      bdBox.innerHTML = '';
       bdBox.classList.add('hidden');
     }
   } else {
@@ -2787,4 +2777,50 @@ document.addEventListener('DOMContentLoaded', () => {
   renderProctorPinReminder();
   syncProctorPinFromCloud();
   refreshIcons();
+});
+
+// ==================== PENGHUBUNG TOMBOL SEGARKAN & AUTO-REFRESH LOG ====================
+async function refreshActivityLog() {
+  // Cari tombol Segarkan di area Log Aktivitas
+  const btn = document.querySelector('#btnRefreshActivityLog, button[onclick*="refreshActivityLog"], button[onclick*="refreshAllDashboardData"], button[onclick*="renderDashboardActivityFeed"]');
+  const oriHtml = btn ? btn.innerHTML : '';
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerText = 'Memuat...';
+  }
+
+  try {
+    await refreshAllDashboardData();
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = oriHtml || '<i data-lucide="refresh-cw"></i> Segarkan';
+      refreshIcons();
+    }
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  // 1. Pasang listener otomatis ke dropdown filter Log Aktivitas (jika belum ada onchange)
+  const filterSelect = document.getElementById('filterActivityStatus');
+  if (filterSelect) {
+    filterSelect.addEventListener('change', renderDashboardActivityFeed);
+  }
+
+  // 2. Pasang listener ke semua tombol bertuliskan "Segarkan" di dashboard agar selalu berfungsi
+  document.querySelectorAll('button').forEach(btn => {
+    if (btn.textContent && btn.textContent.trim() === 'Segarkan' && !btn.getAttribute('onclick')) {
+      btn.addEventListener('click', refreshActivityLog);
+    }
+  });
+
+  // 3. Auto-refresh otomatis setiap 15 detik selama Admin membuka tab Dashboard
+  setInterval(() => {
+    const adminScreen = document.getElementById('adminScreen');
+    const dashTab = document.getElementById('adminTab-dashboard');
+    if (adminScreen && !adminScreen.classList.contains('hidden') && dashTab && !dashTab.classList.contains('hidden')) {
+      refreshAllDashboardData();
+    }
+  }, 15000);
 });
