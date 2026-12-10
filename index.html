@@ -546,7 +546,8 @@
                     <option value="DONE">Selesai Ujian</option>
                     <option value="LOCK">Layar Terkunci</option>
                   </select>
-                  <button type="button" class="btn-outline-sm" onclick="refreshAllDashboardData()" title="Segarkan Semua Data">
+                  <!-- Ubah tombol Segarkan di bagian Log Aktivitas Peserta (Real-Time) menjadi: -->
+                  <button type="button" id="btnRefreshActivityLog" class="btn-outline-sm" onclick="refreshActivityLog()" title="Segarkan Semua Data">
                     <i data-lucide="refresh-cw"></i> Segarkan
                   </button>
                 </div>
@@ -936,6 +937,6 @@
 
   <iframe name="hiddenFrame" style="display:none;width:0;height:0;border:0;"></iframe>
 
-  <script src="js/app.js?v=30"></script>
+  <script src="js/app.js?v=31"></script>
 </body>
 </html>
