@@ -546,7 +546,6 @@
                     <option value="DONE">Selesai Ujian</option>
                     <option value="LOCK">Layar Terkunci</option>
                   </select>
-                  <!-- Ubah tombol Segarkan di bagian Log Aktivitas Peserta (Real-Time) menjadi: -->
                   <button type="button" id="btnRefreshActivityLog" class="btn-outline-sm" onclick="refreshActivityLog()" title="Segarkan Semua Data">
                     <i data-lucide="refresh-cw"></i> Segarkan
                   </button>
@@ -815,6 +814,9 @@
                 <p class="muted-text">Tentukan Section Mapel, centang kotak <strong>Soal HOTS</strong> bila soal penalaran tingkat tinggi, dan isi kunci jawaban.</p>
               </div>
               <div class="admin-add-btns">
+                <button type="button" class="btn-outline-sm" onclick="openAdminQuestionPreview(0)">
+                  <i data-lucide="eye"></i> Preview Soal
+                </button>
                 <button type="button" class="btn-outline-sm" onclick="addBulkQuestions(5)">+ 5 Nomor</button>
                 <button type="button" class="btn-primary-sm" onclick="addSingleQuestion()">+ Tambah 1 Soal</button>
               </div>
@@ -935,8 +937,65 @@
     </div>
   </section>
 
+  <!-- ==================== MODAL PREVIEW SOAL ADMIN ==================== -->
+  <div id="adminQuestionPreviewModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:760px; width:94%; max-height:90vh; overflow-y:auto;">
+      <div class="modal-header">
+        <div>
+          <h3>Preview Soal Admin</h3>
+          <p class="muted-text" style="font-size:0.78rem;">Mode pratinjau soal &amp; kunci jawaban (tidak memengaruhi sesi peserta).</p>
+        </div>
+        <button type="button" class="icon-btn" onclick="closeModal('adminQuestionPreviewModal')">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <div class="card question-card" style="margin-bottom:12px;">
+        <div class="q-header-row" style="gap:8px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="q-number-badge" id="previewQNumBadge">Soal No. 1</span>
+            <span class="q-subject-badge hidden" id="previewQSubjectBadge">Mapel</span>
+            <span class="q-hots-badge hidden" id="previewQHotsBadge">
+              <i data-lucide="flame"></i> HOTS
+            </span>
+            <span class="q-type-badge" id="previewQPointsBadge">Bobot: 2.5</span>
+          </div>
+          <span class="q-type-badge" id="previewQTypeBadge">Pilihan Ganda</span>
+        </div>
+
+        <div id="previewQImageBox" class="q-image-box hidden">
+          <img id="previewQImage" src="" alt="Gambar Soal" />
+        </div>
+
+        <p id="previewQText" class="q-text-content"></p>
+
+        <div id="previewQBody" class="options-stack"></div>
+
+        <div id="previewQAnswerKeyBox" style="margin-top:14px; padding:10px 12px; border-radius:10px; background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; font-size:0.84rem;">
+          <strong>Kunci Jawaban Aktif:</strong> <span id="previewQAnswerKeyText">-</span>
+        </div>
+      </div>
+
+      <div class="cbt-nav-buttons" style="margin-bottom:14px;">
+        <button type="button" class="btn-outline" id="btnPreviewPrevQ" onclick="navigateAdminPreview(-1)">
+          <i data-lucide="chevron-left"></i> Sebelumnya
+        </button>
+        <button type="button" class="btn-primary" id="btnPreviewNextQ" onclick="navigateAdminPreview(1)">
+          Selanjutnya <i data-lucide="chevron-right"></i>
+        </button>
+      </div>
+
+      <div class="card nav-grid-card" style="margin-bottom:0;">
+        <div class="nav-grid-header">
+          <h4>Daftar Nomor Soal</h4>
+        </div>
+        <div id="adminPreviewNumberGrid" class="number-grid"></div>
+      </div>
+    </div>
+  </div>
+
   <iframe name="hiddenFrame" style="display:none;width:0;height:0;border:0;"></iframe>
 
-  <script src="js/app.js?v=31"></script>
+  <script src="js/app.js?v=33"></script>
 </body>
 </html>
