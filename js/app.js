@@ -84,7 +84,7 @@ async function saveCustomProctorPin(e) {
   }
 }
 
-const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E'];
+const OPTION_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 const ALLOWED_CLASSES = ['5 SD', '6 SD', '7 SMP', '8 SMP', '9 SMP', '10 SMA', '11 SMA', '12 SMA'];
 
 let availablePackets = [];
@@ -108,6 +108,9 @@ let adminSubjects = ['Umum'];
 let adminClockInterval = null;
 let dashboardCalDate = new Date();
 let selectedCalDateKey = '';
+let adminPreviewIndex = 0;
+let previewQuestionsSource = [];
+let previewSourceTitle = '';
 
 // Anti-Curang & Screen Lock State
 let isExamRunning = false;
@@ -711,6 +714,12 @@ function renderCBTQuestion() {
   const imgEl = document.getElementById('cbtQuestionImg');
   if (q.image) {
     imgEl.src = q.image;
+    imgEl.style.display = 'block';
+    imgEl.style.maxWidth = '100%';
+    imgEl.style.maxHeight = '380px';
+    imgEl.style.width = 'auto';
+    imgEl.style.height = 'auto';
+    imgEl.style.objectFit = 'contain';
     imgBox.classList.remove('hidden');
   } else {
     imgBox.classList.add('hidden');
@@ -754,7 +763,11 @@ function renderCBTQuestion() {
     `;
     optContainer.appendChild(tableWrap);
   } else {
-    const optCount = parseInt(activePacket.optionCount) || 4;
+    const rawOptCount = parseInt(q.optionCount, 10)
+      || (Array.isArray(q.options) && q.options.length ? q.options.length : 0)
+      || parseInt(activePacket.optionCount, 10)
+      || 4;
+    const optCount = Math.max(2, Math.min(OPTION_LETTERS.length, rawOptCount));
     const letters = OPTION_LETTERS.slice(0, optCount);
     const chosenArr = studentAnswers[currentQIndex] || [];
 
@@ -1233,6 +1246,26 @@ async function refreshAllDashboardData() {
   updateAdminDashboardStats();
 }
 
+async function refreshActivityLog() {
+  const btn = document.getElementById('btnRefreshActivityLog');
+  const oriHtml = btn ? btn.innerHTML : '';
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerText = 'Memuat...';
+  }
+
+  try {
+    await refreshAllDashboardData();
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = oriHtml || '<i data-lucide="refresh-cw"></i> Segarkan';
+      refreshIcons();
+    }
+  }
+}
+
 function toggleAdminSoalFolder() {
   const submenu = document.getElementById('adminSoalSubmenu');
   const group = document.getElementById('adminSoalFolderGroup');
@@ -1290,7 +1323,6 @@ function switchAdminTab(tabName) {
   refreshIcons();
 }
 
-// Aksi Cepat Kartu Metrik Operasional
 function filterRecapByPassingGrade() {
   switchAdminTab('recap');
   const sortEl = document.getElementById('sortRecapBy');
@@ -1394,7 +1426,6 @@ function renderDashboardCalendar() {
     }
   });
 
-  // Render 42 sel (6 baris penuh x 7 hari) agar kalender selalu utuh
   let cellsHtml = '';
   const totalCells = 42;
 
@@ -1441,7 +1472,6 @@ function renderDashboardCalendar() {
 
   grid.innerHTML = cellsHtml;
 
-  // Render Legenda di Sebelah Kalender
   if (legendListEl) {
     monthSessions.sort((a, b) => a.dayNumber - b.dayNumber);
     const visibleSessions = selectedCalDateKey
@@ -1486,7 +1516,6 @@ function getInProgressStudentsList() {
     const key = `${(s.studentName || '').trim().toLowerCase()}|${(s.packetTitle || '').trim().toLowerCase()}`;
     if (completedKeys.has(key)) return false;
 
-    // Anggap masih aktif jika heartbeat masuk dalam 3 jam terakhir
     const updatedMs = Number(s.updatedAtMs) || 0;
     if (updatedMs > 0 && Date.now() - updatedMs > 3 * 60 * 60 * 1000) return false;
     return true;
@@ -1500,7 +1529,6 @@ function renderDashboardActivityFeed() {
   const filterVal = document.getElementById('filterActivityStatus')?.value || 'ALL';
   const combined = [];
 
-  // 1. Peserta yang masih berada di dalam sesi & sedang mengerjakan
   getInProgressStudentsList().forEach(s => {
     const isLockedNow = String(s.status || '').toUpperCase() === 'LOCKED';
     combined.push({
@@ -1513,7 +1541,6 @@ function renderDashboardActivityFeed() {
     });
   });
 
-  // 2. Peserta yang terkena kunci layar
   allLockedRows.slice(0, 12).forEach(l => {
     combined.push({
       name: l.studentName || 'Peserta',
@@ -1525,7 +1552,6 @@ function renderDashboardActivityFeed() {
     });
   });
 
-  // 3. Peserta yang sudah selesai ujian
   allRecapRows.slice(0, 20).forEach(r => {
     combined.push({
       name: r.name || 'Peserta',
@@ -1579,7 +1605,7 @@ function renderDashboardActivityFeed() {
   }).join('');
 }
 
-// ==================== AKSI PAKET TERPUBLIKASI: REVISI & DOWNLOAD ====================
+// ==================== AKSI PAKET TERPUBLIKASI: PREVIEW, REVISI, DOWNLOAD & DELETE ====================
 async function resolveFullPacketByIndex(pktIndex) {
   const pkt = availablePackets[pktIndex];
   if (!pkt) return null;
@@ -1595,6 +1621,26 @@ async function resolveFullPacketByIndex(pktIndex) {
     }
   }
   return pkt;
+}
+
+async function previewPublishedPacket(pktIndex, startIdx = 0) {
+  try {
+    const fullPacket = await resolveFullPacketByIndex(pktIndex);
+    if (!fullPacket) return;
+
+    const questions = Array.isArray(fullPacket.questions) ? fullPacket.questions : [];
+    if (questions.length === 0) {
+      alert(`Paket "${fullPacket.title || 'Paket Ujian'}" belum memiliki data soal yang dapat dipratinjau.`);
+      return;
+    }
+
+    openAdminQuestionPreview(startIdx, {
+      questions,
+      title: fullPacket.title || 'Paket Ujian'
+    });
+  } catch (_) {
+    alert('Gagal memuat soal paket untuk dipratinjau.');
+  }
 }
 
 function loadPacketIntoAdminEditor(data) {
@@ -1615,18 +1661,29 @@ function loadPacketIntoAdminEditor(data) {
   adminSubjects = (data.subjects && data.subjects.length) ? [...data.subjects] : ['Umum'];
   renderAdminSubjectChips();
 
-  adminQuestions = (data.questions || []).map(q => ({
-    type: q.type || 'single',
-    subject: q.subject || adminSubjects[0],
-    isHots: !!q.isHots,
-    text: q.text || '',
-    image: q.image || '',
-    options: q.options || ['', '', '', '', ''],
-    categories: q.categories || ['Benar', 'Salah'],
-    statements: q.statements || ['', '', ''],
-    answer: q.answer || (q.type === 'category' ? ['Benar', 'Benar', 'Benar'] : ['A']),
-    points: q.points || 2.5
-  }));
+  const fallbackOptCount = parseInt(data.optionCount, 10) || 4;
+
+  adminQuestions = (data.questions || []).map(q => {
+    const rawCount = parseInt(q.optionCount, 10)
+      || (Array.isArray(q.options) && q.options.length ? q.options.length : fallbackOptCount);
+    const qOptCount = Math.max(2, Math.min(OPTION_LETTERS.length, rawCount));
+    const paddedOptions = Array.isArray(q.options) ? [...q.options] : [];
+    while (paddedOptions.length < OPTION_LETTERS.length) paddedOptions.push('');
+
+    return {
+      type: q.type || 'single',
+      subject: q.subject || adminSubjects[0],
+      isHots: !!q.isHots,
+      text: q.text || '',
+      image: q.image || '',
+      optionCount: qOptCount,
+      options: paddedOptions,
+      categories: q.categories || ['Benar', 'Salah'],
+      statements: q.statements || ['', '', ''],
+      answer: q.answer || (q.type === 'category' ? ['Benar', 'Benar', 'Benar'] : ['A']),
+      points: q.points || 2.5
+    };
+  });
 
   renderAdminQuestions();
 }
@@ -1667,6 +1724,37 @@ async function downloadPublishedPacket(pktIndex) {
   } catch (_) {
     alert('Gagal mengunduh file JSON paket.');
   }
+}
+
+async function deletePublishedPacket(pktIndex) {
+  const pkt = availablePackets[pktIndex];
+  if (!pkt) return;
+
+  const pktTitle = pkt.title || 'Paket Ujian';
+  const pktToken = (pkt.token || '').trim().toUpperCase();
+  const pktFile = pkt.file || '';
+
+  if (!confirm(`Yakin ingin menghapus paket soal "${pktTitle}"${pktToken ? ` (Token: ${pktToken})` : ''}?`)) {
+    return;
+  }
+
+  availablePackets.splice(pktIndex, 1);
+  renderDashboardCalendar();
+  updateAdminDashboardStats();
+
+  try {
+    await fetch(DEFAULT_GOOGLE_SCRIPT_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'delete_packet',
+        packetTitle: pktTitle,
+        token: pktToken,
+        fileName: pktFile
+      })
+    });
+  } catch (_) {}
 }
 
 // ==================== PENGATURAN PAKET & EDITOR SOAL ====================
@@ -1720,7 +1808,6 @@ function updateAdminDashboardStats() {
   if (sideBadge) sideBadge.innerText = qCount;
   if (sideRecapBadge) sideRecapBadge.innerText = allRecapRows.length;
 
-  // 1. Layar Terkunci
   const activeLocksCount = allLockedRows.filter(item => item.lockStatus === 'LOCKED').length;
   const dashLocked = document.getElementById('dashMetricLocked');
   const dashLockedSub = document.getElementById('dashMetricLockedSub');
@@ -1731,7 +1818,6 @@ function updateAdminDashboardStats() {
       : 'Semua peserta aman';
   }
 
-  // 2. Sedang Mengerjakan
   const activeStudentsCount = getInProgressStudentsList().length;
   const dashInProg = document.getElementById('dashMetricInProgress');
   const dashInProgSub = document.getElementById('dashMetricInProgressSub');
@@ -1742,7 +1828,6 @@ function updateAdminDashboardStats() {
       : 'Tidak ada sesi berlangsung';
   }
 
-  // 3. Ujian Selesai & Rata-rata Durasi
   const dashCompleted = document.getElementById('dashMetricCompleted');
   const dashCompletedSub = document.getElementById('dashMetricCompletedSub');
   if (dashCompleted) dashCompleted.innerText = allRecapRows.length;
@@ -1756,7 +1841,6 @@ function updateAdminDashboardStats() {
     }
   }
 
-  // 4. Tingkat Tuntas (KKM >= 75) & Rata-rata Skor
   const dashPassRate = document.getElementById('dashMetricPassRate');
   const dashAvgSub = document.getElementById('dashMetricAvgSub');
   if (allRecapRows.length > 0) {
@@ -1770,7 +1854,6 @@ function updateAdminDashboardStats() {
     if (dashAvgSub) dashAvgSub.innerText = 'Rata-rata skor: 0';
   }
 
-  // 5. Kesiapan Draft Soal
   const dashReadiness = document.getElementById('dashDraftReadiness');
   const dashReadinessSub = document.getElementById('dashDraftReadinessSub');
   if (qCount > 0) {
@@ -1787,14 +1870,12 @@ function updateAdminDashboardStats() {
     if (dashReadinessSub) dashReadinessSub.innerText = 'Belum ada butir soal';
   }
 
-  // 6. Sesi Token Live
   const liveTokens = availablePackets.filter(p => isPacketScheduledNow(p).active).length;
   const dashLiveTokens = document.getElementById('dashLiveTokensCount');
   const dashLiveTokensSub = document.getElementById('dashLiveTokensSub');
   if (dashLiveTokens) dashLiveTokens.innerText = liveTokens;
   if (dashLiveTokensSub) dashLiveTokensSub.innerText = `dari ${availablePackets.length} paket terpasang`;
 
-  // Preview Tab Publikasi
   const pubTitle = document.getElementById('pubPreviewTitle');
   const pubMeta = document.getElementById('pubPreviewMeta');
   const pubSched = document.getElementById('pubPreviewSchedule');
@@ -1807,7 +1888,6 @@ function updateAdminDashboardStats() {
       : 'Jadwal Tayang: Langsung aktif tanpa batas waktu';
   }
 
-  // Daftar Paket Terpublikasi + Tombol Revisi & Download
   const listEl = document.getElementById('dashActivePacketsList');
   if (listEl) {
     if (!availablePackets || availablePackets.length === 0) {
@@ -1822,13 +1902,19 @@ function updateAdminDashboardStats() {
               <strong>${p.title}</strong>
               <div class="muted-text">Token: <strong>${p.token || '-'}</strong> → Kelas ${p.targetClass || '6 SD'}</div>
             </div>
-            <div class="dash-packet-actions">
+            <div class="dash-packet-actions" style="display:inline-flex; align-items:center; gap:6px;">
               <span class="tag-mini">${qLen} Soal • ${pDur}m</span>
-              <button type="button" class="btn-packet-action" onclick="revisePublishedPacket(${idx})" title="Muat paket ini ke editor untuk direvisi">
-                <i data-lucide="pencil"></i> Revisi
+              <button type="button" class="btn-packet-action" onclick="previewPublishedPacket(${idx}, 0)" title="Preview Soal Paket" aria-label="Preview Soal Paket" style="padding:6px 8px; display:inline-flex; align-items:center; justify-content:center;">
+                <i data-lucide="eye" style="width:15px; height:15px;"></i>
               </button>
-              <button type="button" class="btn-packet-action" onclick="downloadPublishedPacket(${idx})" title="Unduh file JSON paket ini">
-                <i data-lucide="download"></i> Download
+              <button type="button" class="btn-packet-action" onclick="revisePublishedPacket(${idx})" title="Revisi Paket" aria-label="Revisi Paket" style="padding:6px 8px; display:inline-flex; align-items:center; justify-content:center;">
+                <i data-lucide="pencil" style="width:15px; height:15px;"></i>
+              </button>
+              <button type="button" class="btn-packet-action" onclick="downloadPublishedPacket(${idx})" title="Download JSON" aria-label="Download JSON" style="padding:6px 8px; display:inline-flex; align-items:center; justify-content:center;">
+                <i data-lucide="download" style="width:15px; height:15px;"></i>
+              </button>
+              <button type="button" class="btn-packet-action" onclick="deletePublishedPacket(${idx})" title="Hapus Paket Soal" aria-label="Hapus Paket Soal" style="padding:6px 8px; display:inline-flex; align-items:center; justify-content:center; color:#dc2626; border-color:#fecaca;">
+                <i data-lucide="trash-2" style="width:15px; height:15px;"></i>
               </button>
             </div>
           </div>
@@ -1849,9 +1935,42 @@ function generateRandomToken() {
   updateAdminDashboardStats();
 }
 
+function getQuestionOptionCount(q) {
+  const fallback = parseInt(document.getElementById('admOptionCount')?.value, 10) || 4;
+  const raw = parseInt(q?.optionCount, 10);
+  const count = !isNaN(raw)
+    ? raw
+    : ((Array.isArray(q?.options) && q.options.length) ? q.options.length : fallback);
+  return Math.max(2, Math.min(OPTION_LETTERS.length, count));
+}
+
+function adjustQuestionOptionCount(qIdx, delta) {
+  const q = adminQuestions[qIdx];
+  if (!q) return;
+
+  const currentCount = getQuestionOptionCount(q);
+  const nextCount = Math.max(2, Math.min(OPTION_LETTERS.length, currentCount + delta));
+  if (nextCount === currentCount) return;
+
+  q.optionCount = nextCount;
+  if (!Array.isArray(q.options)) q.options = [];
+  while (q.options.length < nextCount) q.options.push('');
+
+  const allowedLetters = OPTION_LETTERS.slice(0, nextCount);
+  if (q.type === 'single' || q.type === 'mcma') {
+    q.answer = (q.answer || []).filter(l => allowedLetters.includes(l));
+    if (q.type === 'single' && q.answer.length === 0) {
+      q.answer = [allowedLetters[0]];
+    }
+  }
+
+  renderAdminQuestions();
+}
+
 function createEmptyQuestion() {
   const lastQuestion = adminQuestions.length > 0 ? adminQuestions[adminQuestions.length - 1] : null;
   const inheritedSubject = lastQuestion ? lastQuestion.subject : (adminSubjects[0] || 'Umum');
+  const defaultOptCount = parseInt(document.getElementById('admOptionCount')?.value, 10) || 4;
 
   return {
     type: 'single',
@@ -1859,7 +1978,8 @@ function createEmptyQuestion() {
     isHots: false,
     text: '',
     image: '',
-    options: ['', '', '', '', ''],
+    optionCount: defaultOptCount,
+    options: new Array(OPTION_LETTERS.length).fill(''),
     categories: ['Benar', 'Salah'],
     statements: ['', '', ''],
     answer: ['A'],
@@ -1881,6 +2001,9 @@ function addBulkQuestions(count) {
 
 function deleteAdminQuestion(idx) {
   adminQuestions.splice(idx, 1);
+  if (adminPreviewIndex >= adminQuestions.length) {
+    adminPreviewIndex = Math.max(0, adminQuestions.length - 1);
+  }
   renderAdminQuestions();
 }
 
@@ -1889,10 +2012,14 @@ function toggleAdminQuestionHots(idx) {
   renderAdminQuestions();
 }
 
+function removeAdminQuestionImage(idx) {
+  if (!adminQuestions[idx]) return;
+  adminQuestions[idx].image = '';
+  renderAdminQuestions();
+}
+
 function renderAdminQuestions() {
   const container = document.getElementById('adminQuestionsContainer');
-  const optCount = parseInt(document.getElementById('admOptionCount').value) || 4;
-  const letters = OPTION_LETTERS.slice(0, optCount);
 
   document.getElementById('admTotalQCount').innerText = adminQuestions.length;
   updateAdminDashboardStats();
@@ -1946,27 +2073,39 @@ function renderAdminQuestions() {
         </div>
       `;
     } else {
-      const keysHtml = letters.map(l => {
+      const qOptCount = getQuestionOptionCount(q);
+      const qLetters = OPTION_LETTERS.slice(0, qOptCount);
+
+      const keysHtml = qLetters.map(l => {
         const isAct = q.answer.includes(l) ? 'active' : '';
         return `<button type="button" class="key-chip ${isAct}" onclick="toggleAdminAnswerKey(${idx}, '${l}')">${l}</button>`;
       }).join('');
 
-      const optInputsHtml = letters.map((l, optIdx) => `
+      const optInputsHtml = qLetters.map((l, optIdx) => `
         <input type="text" placeholder="Teks opsi ${l} (opsional jika soal cetak)"
-          value="${(q.options[optIdx] || '').replace(/"/g, '&quot;')}"
+          value="${(q.options && q.options[optIdx] ? q.options[optIdx] : '').replace(/"/g, '&quot;')}"
           onchange="adminQuestions[${idx}].options[${optIdx}] = this.value"
           style="margin-top:6px;" />
       `).join('');
 
       answerSectionHtml = `
         <div class="form-group">
-          <label>Teks Pilihan Jawaban (Opsional)</label>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <label style="margin-bottom:0;">Teks Pilihan Jawaban (Opsional)</label>
+            <span class="muted-text" style="font-size:0.78rem;">${qOptCount} Opsi (${qLetters[0]} – ${qLetters[qLetters.length - 1]})</span>
+          </div>
           ${optInputsHtml}
         </div>
 
         <div class="form-group" style="margin-bottom:0;">
           <label>Kunci Jawaban Benar ${q.type === 'mcma' ? '(Bisa klik lebih dari 1 huruf)' : ''}</label>
-          <div class="admin-key-selector">${keysHtml}</div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div class="admin-key-selector">${keysHtml}</div>
+            <div style="display:inline-flex; align-items:center; gap:4px;">
+              <button type="button" class="btn-outline-sm" onclick="adjustQuestionOptionCount(${idx}, -1)" ${qOptCount <= 2 ? 'disabled' : ''} title="Kurangi 1 opsi jawaban" style="min-width:32px; font-weight:700;">−</button>
+              <button type="button" class="btn-outline-sm" onclick="adjustQuestionOptionCount(${idx}, 1)" ${qOptCount >= OPTION_LETTERS.length ? 'disabled' : ''} title="Tambah 1 opsi jawaban" style="min-width:32px; font-weight:700;">+</button>
+            </div>
+          </div>
         </div>
       `;
     }
@@ -1974,7 +2113,12 @@ function renderAdminQuestions() {
     item.innerHTML = `
       <div class="admin-q-item-top">
         <strong>Nomor ${idx + 1}</strong>
-        <button type="button" class="btn-del-q" onclick="deleteAdminQuestion(${idx})">Hapus Nomor</button>
+        <div style="display:inline-flex; align-items:center; gap:6px;">
+          <button type="button" class="btn-outline-sm" onclick="openAdminQuestionPreview(${idx})" title="Preview Nomor ${idx + 1}">
+            <i data-lucide="eye" style="width:14px; height:14px;"></i> Preview
+          </button>
+          <button type="button" class="btn-del-q" onclick="deleteAdminQuestion(${idx})">Hapus Nomor</button>
+        </div>
       </div>
 
       <div class="form-row-4">
@@ -2018,13 +2162,216 @@ function renderAdminQuestions() {
       <div class="form-group">
         <label>Gambar Soal (Jika Ada — Otomatis Dikompresi Ringan)</label>
         <input type="file" accept="image/*" onchange="handleAdminImageUpload(event, ${idx})" />
-        ${q.image ? `<img src="${q.image}" class="adm-img-preview" />` : ''}
+        ${q.image ? `
+          <div style="margin-top:10px; width:100%; display:flex; flex-direction:column; align-items:flex-start; gap:8px;">
+            <div style="width:100%; max-width:100%; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px; box-sizing:border-box; display:flex; justify-content:center; align-items:center;">
+              <img src="${q.image}" class="adm-img-preview" style="display:block; max-width:100%; max-height:300px; width:auto; height:auto; object-fit:contain; border-radius:6px;" />
+            </div>
+            <button type="button" class="btn-del-q" onclick="removeAdminQuestionImage(${idx})">Hapus Gambar</button>
+          </div>
+        ` : ''}
       </div>
 
       ${answerSectionHtml}
     `;
     container.appendChild(item);
   });
+
+  refreshIcons();
+}
+
+// ==================== PREVIEW SOAL ADMIN ====================
+function getActivePreviewQuestions() {
+  return Array.isArray(previewQuestionsSource) && previewQuestionsSource.length > 0
+    ? previewQuestionsSource
+    : adminQuestions;
+}
+
+function openAdminQuestionPreview(startIdx = 0, customSource = null) {
+  if (customSource && Array.isArray(customSource.questions)) {
+    previewQuestionsSource = customSource.questions;
+    previewSourceTitle = customSource.title || '';
+  } else if (!customSource) {
+    previewQuestionsSource = [];
+    previewSourceTitle = '';
+  }
+
+  const qList = getActivePreviewQuestions();
+  if (!Array.isArray(qList) || qList.length === 0) {
+    alert('Belum ada soal untuk dipratinjau. Tambahkan minimal 1 soal terlebih dahulu.');
+    return;
+  }
+
+  const safeIdx = Math.max(0, Math.min(qList.length - 1, parseInt(startIdx, 10) || 0));
+  adminPreviewIndex = safeIdx;
+
+  const modal = document.getElementById('adminQuestionPreviewModal');
+  if (modal) {
+    modal.classList.remove('hidden');
+  }
+
+  renderAdminQuestionPreview();
+}
+
+function navigateAdminPreview(delta) {
+  const qList = getActivePreviewQuestions();
+  if (!Array.isArray(qList) || qList.length === 0) return;
+  const nextIdx = adminPreviewIndex + delta;
+  if (nextIdx >= 0 && nextIdx < qList.length) {
+    adminPreviewIndex = nextIdx;
+    renderAdminQuestionPreview();
+  }
+}
+
+function renderAdminQuestionPreview() {
+  const qList = getActivePreviewQuestions();
+  const q = qList[adminPreviewIndex];
+  if (!q) return;
+
+  const total = qList.length;
+  const numBadge = document.getElementById('previewQNumBadge');
+  const subBadge = document.getElementById('previewQSubjectBadge');
+  const hotsBadge = document.getElementById('previewQHotsBadge');
+  const ptsBadge = document.getElementById('previewQPointsBadge');
+  const typeBadge = document.getElementById('previewQTypeBadge');
+  const imgBox = document.getElementById('previewQImageBox');
+  const imgEl = document.getElementById('previewQImage');
+  const textEl = document.getElementById('previewQText');
+  const bodyEl = document.getElementById('previewQBody');
+  const keyTextEl = document.getElementById('previewQAnswerKeyText');
+  const prevBtn = document.getElementById('btnPreviewPrevQ');
+  const nextBtn = document.getElementById('btnPreviewNextQ');
+  const gridEl = document.getElementById('adminPreviewNumberGrid');
+
+  if (numBadge) {
+    numBadge.innerText = previewSourceTitle
+      ? `${previewSourceTitle} • Soal No. ${adminPreviewIndex + 1} dari ${total}`
+      : `Soal No. ${adminPreviewIndex + 1} dari ${total}`;
+  }
+
+  if (subBadge) {
+    if (q.subject && q.subject.trim() !== '') {
+      subBadge.innerText = q.subject.trim();
+      subBadge.classList.remove('hidden');
+    } else {
+      subBadge.classList.add('hidden');
+    }
+  }
+
+  if (hotsBadge) {
+    hotsBadge.classList.toggle('hidden', !q.isHots);
+  }
+
+  if (ptsBadge) {
+    ptsBadge.innerText = `Bobot: ${parseFloat(q.points) || 1}`;
+  }
+
+  let typeLabel = 'Pilihan Ganda';
+  if (q.type === 'mcma') typeLabel = 'Pilihan Ganda Kompleks (MCMA)';
+  else if (q.type === 'category') typeLabel = 'Pilihan Kategori';
+  if (typeBadge) typeBadge.innerText = typeLabel;
+
+  if (imgBox && imgEl) {
+    if (q.image) {
+      imgEl.src = q.image;
+      imgEl.style.display = 'block';
+      imgEl.style.maxWidth = '100%';
+      imgEl.style.maxHeight = '340px';
+      imgEl.style.width = 'auto';
+      imgEl.style.height = 'auto';
+      imgEl.style.objectFit = 'contain';
+      imgBox.classList.remove('hidden');
+    } else {
+      imgBox.classList.add('hidden');
+      imgEl.src = '';
+    }
+  }
+
+  if (textEl) textEl.innerText = q.text || '(Tidak ada teks soal)';
+
+  if (bodyEl) {
+    bodyEl.innerHTML = '';
+
+    if (q.type === 'category') {
+      const categories = (q.categories && q.categories.length) ? q.categories : ['Benar', 'Salah'];
+      const statements = (q.statements && q.statements.length) ? q.statements : [];
+      const keyArr = Array.isArray(q.answer) ? q.answer : [];
+
+      const thCols = categories.map(c => `<th>${c}</th>`).join('');
+      const rowsHtml = statements.map((stmt, sIdx) => {
+        const keyCat = keyArr[sIdx] || '';
+        const cells = categories.map(cat => {
+          const isKey = keyCat === cat ? 'checked' : '';
+          return `
+            <td class="cat-radio-cell" style="cursor:default;">
+              <span class="cat-radio-dot ${isKey}"></span>
+            </td>
+          `;
+        }).join('');
+        return `<tr><td>${stmt || `Pernyataan ${sIdx + 1}`}</td>${cells}</tr>`;
+      }).join('');
+
+      bodyEl.innerHTML = `
+        <div class="cat-table-wrap">
+          <table class="cat-table">
+            <thead>
+              <tr><th>Pernyataan</th>${thCols}</tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      `;
+
+      if (keyTextEl) {
+        keyTextEl.innerText = statements.length > 0
+          ? statements.map((st, sIdx) => `${sIdx + 1}. ${keyArr[sIdx] || '-'}`).join(' | ')
+          : '-';
+      }
+    } else {
+      const optCount = getQuestionOptionCount(q);
+      const letters = OPTION_LETTERS.slice(0, optCount);
+      const keyArr = Array.isArray(q.answer) ? q.answer : [];
+
+      letters.forEach((letter, idx) => {
+        const optText = (q.options && q.options[idx]) ? q.options[idx] : `Pilihan ${letter}`;
+        const isKey = keyArr.includes(letter);
+
+        const item = document.createElement('div');
+        item.className = `option-item ${isKey ? 'selected' : ''}`;
+        item.style.cursor = 'default';
+        item.innerHTML = `
+          <span class="opt-letter">${letter}</span>
+          <span class="opt-text">${optText}</span>
+        `;
+        bodyEl.appendChild(item);
+      });
+
+      if (keyTextEl) {
+        keyTextEl.innerText = keyArr.length > 0 ? keyArr.join(', ') : '-';
+      }
+    }
+  }
+
+  if (prevBtn) prevBtn.disabled = adminPreviewIndex === 0;
+  if (nextBtn) nextBtn.disabled = adminPreviewIndex >= total - 1;
+
+  if (gridEl) {
+    gridEl.innerHTML = qList.map((itemQ, idx) => {
+      const hasBody = (itemQ.text && itemQ.text.trim() !== '') || (itemQ.image && itemQ.image.trim() !== '');
+      const hasKey = Array.isArray(itemQ.answer) && itemQ.answer.length > 0;
+      const classes = ['num-btn'];
+      if (hasBody && hasKey) classes.push('answered');
+      if (idx === adminPreviewIndex) classes.push('current');
+
+      return `
+        <button type="button" class="${classes.join(' ')}" onclick="openAdminQuestionPreview(${idx})">
+          ${idx + 1}
+        </button>
+      `;
+    }).join('');
+  }
+
+  refreshIcons();
 }
 
 function changeAdminQType(idx, newType) {
@@ -2036,10 +2383,15 @@ function changeAdminQType(idx, newType) {
     if (!q.statements || q.statements.length === 0) q.statements = ['', '', ''];
     q.answer = q.statements.map((_, i) => (q.answer[i] && q.categories.includes(q.answer[i])) ? q.answer[i] : q.categories[0]);
   } else if (newType === 'single') {
-    if (!OPTION_LETTERS.includes(q.answer[0])) q.answer = ['A'];
+    const qOptCount = getQuestionOptionCount(q);
+    const qLetters = OPTION_LETTERS.slice(0, qOptCount);
+    if (!qLetters.includes(q.answer[0])) q.answer = [qLetters[0]];
     else q.answer = [q.answer[0]];
   } else if (newType === 'mcma') {
-    if (!q.answer.length || !OPTION_LETTERS.includes(q.answer[0])) q.answer = ['A'];
+    const qOptCount = getQuestionOptionCount(q);
+    const qLetters = OPTION_LETTERS.slice(0, qOptCount);
+    q.answer = (q.answer || []).filter(l => qLetters.includes(l));
+    if (!q.answer.length) q.answer = [qLetters[0]];
   }
   renderAdminQuestions();
 }
@@ -2148,6 +2500,7 @@ function buildPacketObject() {
       subjects: uniqueSubjects,
       questionCount: adminQuestions.length,
       questions: adminQuestions.map(q => {
+        const qOptCount = getQuestionOptionCount(q);
         const base = {
           type: q.type,
           subject: q.subject || adminSubjects[0],
@@ -2161,7 +2514,8 @@ function buildPacketObject() {
           base.categories = q.categories;
           base.statements = q.statements;
         } else {
-          base.options = q.options.slice(0, optionCount);
+          base.optionCount = qOptCount;
+          base.options = (q.options || []).slice(0, qOptCount);
         }
         return base;
       })
@@ -2772,50 +3126,13 @@ function exportRecapToExcelCsv() {
   URL.revokeObjectURL(url);
 }
 
+// ==================== INISIALISASI HALAMAN & AUTO-REFRESH ====================
 document.addEventListener('DOMContentLoaded', () => {
   loadAllAvailablePackets();
   renderProctorPinReminder();
   syncProctorPinFromCloud();
   refreshIcons();
-});
 
-// ==================== PENGHUBUNG TOMBOL SEGARKAN & AUTO-REFRESH LOG ====================
-async function refreshActivityLog() {
-  // Cari tombol Segarkan di area Log Aktivitas
-  const btn = document.querySelector('#btnRefreshActivityLog, button[onclick*="refreshActivityLog"], button[onclick*="refreshAllDashboardData"], button[onclick*="renderDashboardActivityFeed"]');
-  const oriHtml = btn ? btn.innerHTML : '';
-
-  if (btn) {
-    btn.disabled = true;
-    btn.innerText = 'Memuat...';
-  }
-
-  try {
-    await refreshAllDashboardData();
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = oriHtml || '<i data-lucide="refresh-cw"></i> Segarkan';
-      refreshIcons();
-    }
-  }
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  // 1. Pasang listener otomatis ke dropdown filter Log Aktivitas (jika belum ada onchange)
-  const filterSelect = document.getElementById('filterActivityStatus');
-  if (filterSelect) {
-    filterSelect.addEventListener('change', renderDashboardActivityFeed);
-  }
-
-  // 2. Pasang listener ke semua tombol bertuliskan "Segarkan" di dashboard agar selalu berfungsi
-  document.querySelectorAll('button').forEach(btn => {
-    if (btn.textContent && btn.textContent.trim() === 'Segarkan' && !btn.getAttribute('onclick')) {
-      btn.addEventListener('click', refreshActivityLog);
-    }
-  });
-
-  // 3. Auto-refresh otomatis setiap 15 detik selama Admin membuka tab Dashboard
   setInterval(() => {
     const adminScreen = document.getElementById('adminScreen');
     const dashTab = document.getElementById('adminTab-dashboard');
