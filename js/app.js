@@ -178,18 +178,46 @@ function switchPortalRole(role) {
   refreshIcons();
 }
 
+// Logika lama tetap dipertahankan untuk menghitung rentang jadwal startTime - endTime
 function getEffectivePacketDurationMinutes(pkt) {
-  const manualMins = Math.max(1, parseInt(pkt?.duration, 10) || 60);
-  if (pkt?.endTime) {
+  const manualMins = parseInt(pkt?.duration) || 60;
+  if (pkt?.startTime && pkt?.endTime) {
+    const startMs = new Date(pkt.startTime).getTime();
     const endMs = new Date(pkt.endTime).getTime();
-    if (!isNaN(endMs)) {
-      const untilEndMins = Math.floor((endMs - Date.now()) / 60000);
-      if (untilEndMins > 0 && untilEndMins < manualMins) {
-        return Math.max(1, untilEndMins);
-      }
+    if (!isNaN(startMs) && !isNaN(endMs) && endMs > startMs) {
+      return Math.max(1, Math.round((endMs - startMs) / 60000));
     }
   }
   return manualMins;
+}
+
+// Menentukan durasi tampilan & timer yang wajar tanpa memunculkan angka ribuan menit
+function getDisplayPacketDurationMinutes(pkt) {
+  const rawManual = parseInt(pkt?.duration, 10);
+  const effectiveMins = getEffectivePacketDurationMinutes(pkt);
+
+  // Jika hasil selisih jadwal <= 180 menit, pakai nilai efektif tersebut
+  if (effectiveMins <= 180) {
+    return effectiveMins;
+  }
+
+  // Jika hasil selisih jadwal sangat panjang (multi-hari), fallback ke durasi ujian wajar (<= 180m)
+  if (!isNaN(rawManual) && rawManual > 0 && rawManual <= 180) {
+    return rawManual;
+  }
+
+  return 60;
+}
+
+// Format durasi menit agar lebih rapi di kartu paket (misal: 90 -> "1 Jam 30 Menit", 60 -> "1 Jam", 45 -> "45 Menit")
+function formatPacketDurationLabel(totalMinutes) {
+  const mins = Math.max(1, parseInt(totalMinutes, 10) || 60);
+  if (mins >= 60) {
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hours} Jam ${remMins} Menit` : `${hours} Jam`;
+  }
+  return `${mins} Menit`;
 }
 
 function isPacketScheduledNow(pkt) {
@@ -308,7 +336,8 @@ async function handleTokenRoutingLogin(e) {
       `Peserta: ${name} • ${school} (${stuClassDetail})`;
 
     const qCount = foundPacket.questionCount || (foundPacket.questions ? foundPacket.questions.length : 0);
-    const effectiveDuration = getEffectivePacketDurationMinutes(foundPacket);
+    const displayDuration = getDisplayPacketDurationMinutes(foundPacket);
+    const durationBadgeText = formatPacketDurationLabel(displayDuration);
     const launchBtn = document.getElementById('btnLaunchDetectedExam');
     let schedBadgeHtml = `<span class="pkt-mini-pill" style="background:#15803d;">JADWAL AKTIF</span>`;
 
@@ -334,7 +363,7 @@ async function handleTokenRoutingLogin(e) {
           <div class="packet-item-badges">
             <span class="pkt-mini-pill">Kelas ${targetClass}</span>
             <span class="pkt-mini-pill">${qCount} Soal</span>
-            <span class="pkt-mini-pill">${effectiveDuration} Menit</span>
+            <span class="pkt-mini-pill">${durationBadgeText}</span>
             ${schedBadgeHtml}
           </div>
         </div>
@@ -471,7 +500,7 @@ function startExamSession() {
   activeSubjectFilter = 'ALL';
   examStartedAtMs = Date.now();
 
-  let durationSec = getEffectivePacketDurationMinutes(activePacket) * 60;
+  let durationSec = getDisplayPacketDurationMinutes(activePacket) * 60;
   if (activePacket.endTime) {
     const endMs = new Date(activePacket.endTime).getTime();
     if (!isNaN(endMs) && endMs > Date.now()) {
@@ -561,10 +590,16 @@ function startCountdownTimer() {
   const badgeEl = document.getElementById('timerBadge');
 
   const updateUI = () => {
-    const mins = Math.floor(remainingSeconds / 60);
-    const secs = remainingSeconds % 60;
-    displayEl.innerText = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-    if (remainingSeconds <= 300) badgeEl.classList.add('danger');
+    const safeSec = Math.max(0, remainingSeconds);
+    const hours = Math.floor(safeSec / 3600);
+    const mins = Math.floor((safeSec % 3600) / 60);
+    const secs = safeSec % 60;
+
+    displayEl.innerText = hours > 0
+      ? `${hours}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+      : `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+    if (safeSec <= 300) badgeEl.classList.add('danger');
     else badgeEl.classList.remove('danger');
   };
 
@@ -1738,7 +1773,8 @@ function loadPacketIntoAdminEditor(data) {
   document.getElementById('admTargetClass').value = ALLOWED_CLASSES.includes(data.targetClass) ? data.targetClass : '6 SD';
   document.getElementById('admStartTime').value = data.startTime || '';
   document.getElementById('admEndTime').value = data.endTime || '';
-  document.getElementById('admDuration').value = data.duration || 60;
+  const safeDuration = getDisplayPacketDurationMinutes(data);
+  document.getElementById('admDuration').value = safeDuration;
   document.getElementById('admOptionCount').value = data.optionCount || 4;
   document.getElementById('admToken').value = data.token || 'TRYOUT6A';
   document.getElementById('admMcmaRule').value = data.mcmaRule || 'all_or_nothing';
@@ -1887,7 +1923,7 @@ function updateAdminDashboardStats() {
   const token = (document.getElementById('admToken')?.value || '').trim().toUpperCase() || 'TRYOUT6A';
   const startStr = document.getElementById('admStartTime')?.value || '';
   const endStr = document.getElementById('admEndTime')?.value || '';
-  const duration = getEffectivePacketDurationMinutes({
+  const displayDuration = getDisplayPacketDurationMinutes({
     duration: rawDuration,
     startTime: startStr,
     endTime: endStr
@@ -1971,7 +2007,7 @@ function updateAdminDashboardStats() {
   const pubSched = document.getElementById('pubPreviewSchedule');
 
   if (pubTitle) pubTitle.innerText = title;
-  if (pubMeta) pubMeta.innerText = `Kelas ${targetClass} • ${qCount} Soal (${hotsCount} HOTS) • ${duration} Menit • Token: ${token}`;
+  if (pubMeta) pubMeta.innerText = `Kelas ${targetClass} • ${qCount} Soal (${hotsCount} HOTS) • ${formatPacketDurationLabel(displayDuration)} • Token: ${token}`;
   if (pubSched) {
     pubSched.innerText = (startStr || endStr)
       ? `Jadwal Tayang: ${startStr.replace('T', ' ') || 'Sekarang'} s/d ${endStr.replace('T', ' ') || 'Seterusnya'} WIB`
@@ -1985,7 +2021,7 @@ function updateAdminDashboardStats() {
     } else {
       listEl.innerHTML = availablePackets.map((p, idx) => {
         const qLen = p.questionCount || (p.questions ? p.questions.length : 0);
-        const pDur = getEffectivePacketDurationMinutes(p);
+        const pDurLabel = formatPacketDurationLabel(getDisplayPacketDurationMinutes(p));
         return `
           <div class="dash-packet-row">
             <div class="dash-packet-info">
@@ -1993,7 +2029,7 @@ function updateAdminDashboardStats() {
               <div class="muted-text">Token: <strong>${p.token || '-'}</strong> → Kelas ${p.targetClass || '6 SD'}</div>
             </div>
             <div class="dash-packet-actions" style="display:inline-flex; align-items:center; gap:6px;">
-              <span class="tag-mini">${qLen} Soal • ${pDur}m</span>
+              <span class="tag-mini">${qLen} Soal • ${pDurLabel}</span>
               <button type="button" class="btn-packet-action" onclick="previewPublishedPacket(${idx})" title="Preview Soal Paket" aria-label="Preview Soal Paket" style="padding:6px 8px; display:inline-flex; align-items:center; justify-content:center;">
                 <i data-lucide="eye" style="width:15px; height:15px;"></i>
               </button>
