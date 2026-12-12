@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@latest"></script>
 
-  <link rel="stylesheet" href="css/style.css?v=30" />
+  <link rel="stylesheet" href="css/style.css?v=34" />
 </head>
 <body>
 
@@ -102,7 +102,7 @@
                       type="text"
                       id="stuToken"
                       class="token-input-box"
-                      maxlength="8"
+                      maxlength="16"
                       placeholder="••••••"
                       required
                       autocomplete="off"
@@ -111,7 +111,7 @@
                   </div>
                 </div>
 
-                <small id="tokenErrorMsg" class="error-text hidden" style="margin-bottom:8px; text-align:center;">Token ujian tidak ditemukan. Periksa kembali dari pengawas.</small>
+                <small id="tokenErrorMsg" class="error-text hidden" style="margin-bottom:8px; text-align:center;">Token ujian tidak ditemukan. Pastikan huruf &amp; angka token benar.</small>
 
                 <button type="submit" id="btnVerifyTokenSubmit" class="btn-primary full-width btn-lg btn-submit-gradient">
                   Masuk
@@ -557,12 +557,12 @@
               </div>
             </div>
 
-            <!-- Daftar Paket & Token Aktif (Dengan Tombol Download & Revisi) -->
+            <!-- Daftar Paket & Token Aktif (Dengan Tombol Preview, Download & Revisi) -->
             <div id="adminActivePacketsCard" class="split-card admin-workspace-card admin-packets-standalone-card" style="margin-top: 20px;">
               <div class="admin-pane-header" style="margin-bottom: 12px;">
                 <div>
                   <h3>Paket Ujian Terpublikasi (Token &amp; Kelas Aktif)</h3>
-                  <p class="muted-text">Daftar token &amp; paket yang aktif dipantau sistem. Gunakan tombol <strong>Revisi</strong> untuk mengedit atau <strong>Download</strong> untuk cadangan JSON:</p>
+                  <p class="muted-text">Daftar token &amp; paket yang aktif dipantau sistem. Gunakan tombol <strong>Preview</strong>, <strong>Revisi</strong>, atau <strong>Download</strong> untuk cadangan JSON:</p>
                 </div>
                 <button type="button" class="btn-outline-sm" onclick="loadAllAvailablePackets()">
                   <i data-lucide="refresh-cw"></i> Muat Ulang
@@ -763,7 +763,7 @@
                 <div class="form-group">
                   <label>Token Kelas (Penentu Paket)</label>
                   <div class="token-gen-row">
-                    <input type="text" id="admToken" value="TRYOUT6A" maxlength="12" style="text-transform:uppercase;" oninput="updateAdminDashboardStats()" />
+                    <input type="text" id="admToken" value="TRYOUT6A" maxlength="16" style="text-transform:uppercase;" oninput="updateAdminDashboardStats()" />
                     <button type="button" class="btn-secondary-sm" onclick="generateRandomToken()">Acak</button>
                   </div>
                 </div>
@@ -814,7 +814,7 @@
                 <p class="muted-text">Tentukan Section Mapel, centang kotak <strong>Soal HOTS</strong> bila soal penalaran tingkat tinggi, dan isi kunci jawaban.</p>
               </div>
               <div class="admin-add-btns">
-                <button type="button" class="btn-outline-sm" onclick="openAdminQuestionPreview(0)">
+                <button type="button" class="btn-outline-sm" onclick="openAdminQuestionPreview(0, { questions: adminQuestions, title: document.getElementById('admTitle')?.value.trim() || 'Draft Paket Soal' })">
                   <i data-lucide="eye"></i> Preview Soal
                 </button>
                 <button type="button" class="btn-outline-sm" onclick="addBulkQuestions(5)">+ 5 Nomor</button>
@@ -942,10 +942,10 @@
     <div class="modal-card" style="max-width:760px; width:94%; max-height:90vh; overflow-y:auto;">
       <div class="modal-header">
         <div>
-          <h3>Preview Soal Admin</h3>
+          <h3 id="previewModalPacketTitle">Preview Soal Admin</h3>
           <p class="muted-text" style="font-size:0.78rem;">Mode pratinjau soal &amp; kunci jawaban (tidak memengaruhi sesi peserta).</p>
         </div>
-        <button type="button" class="icon-btn" onclick="closeModal('adminQuestionPreviewModal')">
+        <button type="button" class="icon-btn" onclick="closeAdminQuestionPreview()">
           <i data-lucide="x"></i>
         </button>
       </div>
@@ -996,6 +996,6 @@
 
   <iframe name="hiddenFrame" style="display:none;width:0;height:0;border:0;"></iframe>
 
-  <script src="js/app.js?v=33"></script>
+  <script src="js/app.js?v=34"></script>
 </body>
 </html>
