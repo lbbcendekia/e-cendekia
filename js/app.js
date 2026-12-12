@@ -179,12 +179,14 @@ function switchPortalRole(role) {
 }
 
 function getEffectivePacketDurationMinutes(pkt) {
-  const manualMins = parseInt(pkt?.duration) || 60;
-  if (pkt?.startTime && pkt?.endTime) {
-    const startMs = new Date(pkt.startTime).getTime();
+  const manualMins = Math.max(1, parseInt(pkt?.duration, 10) || 60);
+  if (pkt?.endTime) {
     const endMs = new Date(pkt.endTime).getTime();
-    if (!isNaN(startMs) && !isNaN(endMs) && endMs > startMs) {
-      return Math.max(1, Math.round((endMs - startMs) / 60000));
+    if (!isNaN(endMs)) {
+      const untilEndMins = Math.floor((endMs - Date.now()) / 60000);
+      if (untilEndMins > 0 && untilEndMins < manualMins) {
+        return Math.max(1, untilEndMins);
+      }
     }
   }
   return manualMins;
