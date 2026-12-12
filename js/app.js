@@ -3,6 +3,11 @@ const DEFAULT_GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwMXL
 const ADMIN_MASTER_PIN = 'MjMxMTI2'; // PIN Login Admin: 231126
 const PROCTOR_UNLOCK_PIN = '112233'; // PIN Default Pengawas Buka Kunci Layar Siswa
 
+// Interval Hemat Kuota & Anti-Lonjakan Beban Tinggi
+const CHECKPOINT_INTERVAL_MS = 4 * 60 * 1000; // Kirim checkpoint server tiap 4 menit
+const UNLOCK_POLL_BASE_MS = 10000;          // Cek remote unlock tiap ~10 detik saat layar terkunci
+const PENDING_SUBMIT_QUEUE_KEY = 'ecendekia_pending_submit_v1';
+
 const SESSION_DOT_PALETTE = [
   '#b91c1c', // Merah Marun
   '#1d4ed8', // Biru Royal
@@ -374,7 +379,7 @@ function launchConfirmedExam() {
   startExamSession();
 }
 
-// ==================== 2. SESI UJIAN CBT, HEARTBEAT AKTIF, MULTI-SECTION & HOTS ====================
+// ==================== 2. SESI UJIAN CBT, CHECKPOINT BERKALA, MULTI-SECTION & HOTS ====================
 function getStorageBackupKey() {
   const slug = (activePacket?.title || 'paket').replace(/\s+/g, '_');
   const stu = (studentInfo?.name || 'siswa').replace(/\s+/g, '_');
@@ -436,12 +441,23 @@ async function sendStudentSessionHeartbeat(status = 'IN_PROGRESS') {
 
 function startStudentHeartbeatLoop() {
   if (heartbeatInterval) clearInterval(heartbeatInterval);
-  sendStudentSessionHeartbeat('IN_PROGRESS');
-  heartbeatInterval = setInterval(() => {
-    if (isExamRunning) {
+
+  // Jeda awal acak (0 - 6 detik) saat mulai ujian agar ratusan siswa tidak menembak server bersamaan
+  const initialJitter = Math.floor(Math.random() * 6000);
+  setTimeout(() => {
+    if (isExamRunning && navigator.onLine) {
       sendStudentSessionHeartbeat(isScreenLocked ? 'LOCKED' : 'IN_PROGRESS');
     }
-  }, 35000);
+  }, initialJitter);
+
+  // Checkpoint berkala tiap 4 menit (hemat kuota Apps Script, data per detik sudah aman di localStorage)
+  heartbeatInterval = setInterval(() => {
+    if (!isExamRunning) return;
+    saveProgressLocally();
+    if (navigator.onLine) {
+      sendStudentSessionHeartbeat(isScreenLocked ? 'LOCKED' : 'IN_PROGRESS');
+    }
+  }, CHECKPOINT_INTERVAL_MS);
 }
 
 function startExamSession() {
@@ -586,6 +602,29 @@ window.addEventListener('blur', () => {
   }
 });
 
+function stopRemoteUnlockPolling() {
+  if (remoteUnlockPoller) {
+    clearTimeout(remoteUnlockPoller);
+    remoteUnlockPoller = null;
+  }
+}
+
+function startRemoteUnlockPolling() {
+  stopRemoteUnlockPolling();
+
+  const pollOnce = async () => {
+    if (!isScreenLocked || !isExamRunning) return;
+    await checkRemoteUnlockManual(true);
+    if (isScreenLocked && isExamRunning) {
+      const jitter = Math.floor(Math.random() * 2500);
+      remoteUnlockPoller = setTimeout(pollOnce, UNLOCK_POLL_BASE_MS + jitter);
+    }
+  };
+
+  const initialJitter = Math.floor(Math.random() * 2000);
+  remoteUnlockPoller = setTimeout(pollOnce, UNLOCK_POLL_BASE_MS + initialJitter);
+}
+
 function triggerScreenLock(reason, isRestore = false) {
   if (!isRestore) {
     tabSwitchCount++;
@@ -609,11 +648,7 @@ function triggerScreenLock(reason, isRestore = false) {
 
   sendLockEventToCloud('lock_student');
   sendStudentSessionHeartbeat('LOCKED');
-
-  if (remoteUnlockPoller) clearInterval(remoteUnlockPoller);
-  remoteUnlockPoller = setInterval(() => {
-    checkRemoteUnlockManual(true);
-  }, 5000);
+  startRemoteUnlockPolling();
 }
 
 async function sendLockEventToCloud(actionType) {
@@ -663,7 +698,7 @@ async function checkRemoteUnlockManual(isSilent = false) {
 function unlockStudentScreen(methodLabel) {
   isScreenLocked = false;
   saveProgressLocally();
-  if (remoteUnlockPoller) clearInterval(remoteUnlockPoller);
+  stopRemoteUnlockPolling();
   closeModal('screenLockModal');
 
   try {
@@ -890,7 +925,7 @@ function renderNumberGrid() {
   });
 }
 
-// ==================== 3. PENILAIAN OTOMATIS ====================
+// ==================== 3. PENILAIAN OTOMATIS & SUBMIT TAHAN LONJAKAN ====================
 function openConfirmSubmitModal() {
   const total = activePacket.questions.length;
   const answered = getAnsweredCountNow();
@@ -1012,16 +1047,54 @@ function formatDurationSeconds(sec) {
   return `${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}d`;
 }
 
+function savePendingSubmitLocally(payload, removeSessionId = null) {
+  try {
+    const raw = localStorage.getItem(PENDING_SUBMIT_QUEUE_KEY);
+    let queue = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(queue)) queue = queue && queue.name ? [queue] : [];
+
+    if (removeSessionId) {
+      queue = queue.filter(item => String(item.sessionId || '') !== String(removeSessionId));
+    }
+
+    if (payload && payload.name) {
+      const sid = String(payload.sessionId || '').trim();
+      queue = queue.filter(item => String(item.sessionId || '').trim() !== sid);
+      queue.push(payload);
+    }
+
+    if (queue.length > 0) {
+      localStorage.setItem(PENDING_SUBMIT_QUEUE_KEY, JSON.stringify(queue));
+    } else {
+      localStorage.removeItem(PENDING_SUBMIT_QUEUE_KEY);
+    }
+  } catch (_) {}
+}
+
+async function flushPendingSubmitIfAny() {
+  try {
+    const raw = localStorage.getItem(PENDING_SUBMIT_QUEUE_KEY);
+    if (!raw || !navigator.onLine) return;
+    const parsed = JSON.parse(raw);
+    const queue = Array.isArray(parsed) ? parsed : (parsed && parsed.name ? [parsed] : []);
+
+    for (const pendingPayload of queue) {
+      if (pendingPayload && pendingPayload.name) {
+        lastResultPayload = pendingPayload;
+        await sendPayloadWithRetry(pendingPayload, 3);
+      }
+    }
+  } catch (_) {}
+}
+
 async function finalizeAndSubmitExam() {
   isExamRunning = false;
   isScreenLocked = false;
   if (timerInterval) clearInterval(timerInterval);
   if (heartbeatInterval) clearInterval(heartbeatInterval);
-  if (remoteUnlockPoller) clearInterval(remoteUnlockPoller);
+  stopRemoteUnlockPolling();
   closeModal('confirmSubmitModal');
   closeModal('screenLockModal');
-
-  sendStudentSessionHeartbeat('COMPLETED');
 
   try {
     if (document.fullscreenElement && document.exitFullscreen) {
@@ -1108,6 +1181,7 @@ async function finalizeAndSubmitExam() {
     .join(', ');
 
   lastResultPayload = {
+    sessionId: examSessionId,
     timestamp: new Date().toLocaleString('id-ID'),
     packetTitle: activePacket.title,
     name: studentInfo.name,
@@ -1127,10 +1201,21 @@ async function finalizeAndSubmitExam() {
     rawAnswers: result.rawAnswersString
   };
 
-  await sendPayloadWithRetry(lastResultPayload);
+  // Simpan cadangan hasil di HP siswa sebelum kirim agar jika gagal/putus sinyal tetap aman
+  savePendingSubmitLocally(lastResultPayload);
+
+  // Sebar kiriman akhir 0–2.5 detik agar tidak menumpuk di detik yang sama saat timer habis serentak
+  const initialSpreadMs = Math.floor(Math.random() * 2500);
+  await new Promise(r => setTimeout(r, initialSpreadMs));
+
+  const ok = await sendPayloadWithRetry(lastResultPayload, 5);
+  if (ok) {
+    savePendingSubmitLocally(null, lastResultPayload.sessionId);
+    sendStudentSessionHeartbeat('COMPLETED');
+  }
 }
 
-async function sendPayloadWithRetry(payload, maxRetries = 4) {
+async function sendPayloadWithRetry(payload, maxRetries = 5) {
   const retryBtn = document.getElementById('btnRetrySync');
   if (retryBtn) retryBtn.classList.add('hidden');
 
@@ -1142,20 +1227,23 @@ async function sendPayloadWithRetry(payload, maxRetries = 4) {
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(payload)
       });
-      return;
+      savePendingSubmitLocally(null, payload.sessionId);
+      return true;
     } catch (err) {
       if (attempt < maxRetries) {
-        const jitterMs = 800 * attempt + Math.floor(Math.random() * 1200);
-        await new Promise(r => setTimeout(r, jitterMs));
+        const expBackoff = Math.min(8000, 1000 * Math.pow(1.6, attempt - 1));
+        const jitterMs = Math.floor(Math.random() * 2000);
+        await new Promise(r => setTimeout(r, expBackoff + jitterMs));
       } else if (retryBtn) {
         retryBtn.classList.remove('hidden');
       }
     }
   }
+  return false;
 }
 
 function retrySendToGoogleSheets() {
-  if (lastResultPayload) sendPayloadWithRetry(lastResultPayload);
+  if (lastResultPayload) sendPayloadWithRetry(lastResultPayload, 5);
 }
 
 function backToHome() {
@@ -1904,7 +1992,7 @@ function updateAdminDashboardStats() {
             </div>
             <div class="dash-packet-actions" style="display:inline-flex; align-items:center; gap:6px;">
               <span class="tag-mini">${qLen} Soal • ${pDur}m</span>
-              <button type="button" class="btn-packet-action" onclick="previewPublishedPacket(${idx}, 0)" title="Preview Soal Paket" aria-label="Preview Soal Paket" style="padding:6px 8px; display:inline-flex; align-items:center; justify-content:center;">
+              <button type="button" class="btn-packet-action" onclick="previewPublishedPacket(${idx})" title="Preview Soal Paket" aria-label="Preview Soal Paket" style="padding:6px 8px; display:inline-flex; align-items:center; justify-content:center;">
                 <i data-lucide="eye" style="width:15px; height:15px;"></i>
               </button>
               <button type="button" class="btn-packet-action" onclick="revisePublishedPacket(${idx})" title="Revisi Paket" aria-label="Revisi Paket" style="padding:6px 8px; display:inline-flex; align-items:center; justify-content:center;">
@@ -2232,32 +2320,6 @@ function navigateAdminPreview(delta) {
     adminPreviewIndex = nextIdx;
     renderAdminQuestionPreview();
   }
-}
-
-async function previewPublishedPacket(idx) {
-  const pkt = availablePackets[idx];
-  if (!pkt) return;
-
-  let qList = Array.isArray(pkt.questions) ? pkt.questions : [];
-  if (qList.length === 0 && pkt.file) {
-    try {
-      const res = await fetch(`paket/${pkt.file}?t=${Date.now()}`);
-      if (res.ok) {
-        const fullData = await res.json();
-        qList = Array.isArray(fullData.questions) ? fullData.questions : [];
-      }
-    } catch (_) {}
-  }
-
-  if (qList.length === 0) {
-    alert('Butir soal pada paket ini kosong atau gagal dimuat.');
-    return;
-  }
-
-  openAdminQuestionPreview(0, {
-    questions: qList,
-    title: pkt.title || 'Preview Paket Terpublikasi'
-  });
 }
 
 function renderAdminQuestionPreview() {
@@ -3154,11 +3216,16 @@ function exportRecapToExcelCsv() {
   URL.revokeObjectURL(url);
 }
 
-// ==================== INISIALISASI HALAMAN & AUTO-REFRESH ====================
+// ==================== INISIALISASI HALAMAN & PEMULIHAN ANTREAN OFFLINE ====================
+window.addEventListener('online', () => {
+  flushPendingSubmitIfAny();
+});
+
 document.addEventListener('DOMContentLoaded', () => {
   loadAllAvailablePackets();
   renderProctorPinReminder();
   syncProctorPinFromCloud();
+  flushPendingSubmitIfAny();
   refreshIcons();
 
   setInterval(() => {
@@ -3167,5 +3234,5 @@ document.addEventListener('DOMContentLoaded', () => {
     if (adminScreen && !adminScreen.classList.contains('hidden') && dashTab && !dashTab.classList.contains('hidden')) {
       refreshAllDashboardData();
     }
-  }, 15000);
+  }, 30000);
 });
