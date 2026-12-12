@@ -2180,20 +2180,24 @@ function renderAdminQuestions() {
   refreshIcons();
 }
 
-// ==================== PREVIEW SOAL ADMIN ====================
+// ==================== PREVIEW SOAL ADMIN (DRAFT & PAKET TERPUBLIKASI) ====================
 function getActivePreviewQuestions() {
-  return Array.isArray(previewQuestionsSource) && previewQuestionsSource.length > 0
-    ? previewQuestionsSource
-    : adminQuestions;
+  if (Array.isArray(previewQuestionsSource) && previewQuestionsSource.length > 0) {
+    return previewQuestionsSource;
+  }
+  return Array.isArray(adminQuestions) ? adminQuestions : [];
 }
 
-function openAdminQuestionPreview(startIdx = 0, customSource = null) {
+function closeAdminQuestionPreview() {
+  previewQuestionsSource = [];
+  previewSourceTitle = '';
+  closeModal('adminQuestionPreviewModal');
+}
+
+function openAdminQuestionPreview(startIdx = 0, customSource = undefined) {
   if (customSource && Array.isArray(customSource.questions)) {
     previewQuestionsSource = customSource.questions;
     previewSourceTitle = customSource.title || '';
-  } else if (!customSource) {
-    previewQuestionsSource = [];
-    previewSourceTitle = '';
   }
 
   const qList = getActivePreviewQuestions();
@@ -2213,6 +2217,13 @@ function openAdminQuestionPreview(startIdx = 0, customSource = null) {
   renderAdminQuestionPreview();
 }
 
+function selectAdminPreviewNumber(idx) {
+  const qList = getActivePreviewQuestions();
+  if (!Array.isArray(qList) || qList.length === 0) return;
+  adminPreviewIndex = Math.max(0, Math.min(qList.length - 1, parseInt(idx, 10) || 0));
+  renderAdminQuestionPreview();
+}
+
 function navigateAdminPreview(delta) {
   const qList = getActivePreviewQuestions();
   if (!Array.isArray(qList) || qList.length === 0) return;
@@ -2223,148 +2234,165 @@ function navigateAdminPreview(delta) {
   }
 }
 
-function renderAdminQuestionPreview() {
-  const qList = getActivePreviewQuestions();
-  const q = qList[adminPreviewIndex];
-  if (!q) return;
+async function previewPublishedPacket(idx) {
+  const pkt = availablePackets[idx];
+  if (!pkt) return;
 
-  const total = qList.length;
-  const numBadge = document.getElementById('previewQNumBadge');
-  const subBadge = document.getElementById('previewQSubjectBadge');
-  const hotsBadge = document.getElementById('previewQHotsBadge');
-  const ptsBadge = document.getElementById('previewQPointsBadge');
-  const typeBadge = document.getElementById('previewQTypeBadge');
-  const imgBox = document.getElementById('previewQImageBox');
-  const imgEl = document.getElementById('previewQImage');
-  const textEl = document.getElementById('previewQText');
-  const bodyEl = document.getElementById('previewQBody');
-  const keyTextEl = document.getElementById('previewQAnswerKeyText');
-  const prevBtn = document.getElementById('btnPreviewPrevQ');
-  const nextBtn = document.getElementById('btnPreviewNextQ');
-  const gridEl = document.getElementById('adminPreviewNumberGrid');
-
-  if (numBadge) {
-    numBadge.innerText = previewSourceTitle
-      ? `${previewSourceTitle} • Soal No. ${adminPreviewIndex + 1} dari ${total}`
-      : `Soal No. ${adminPreviewIndex + 1} dari ${total}`;
+  let qList = Array.isArray(pkt.questions) ? pkt.questions : [];
+  if (qList.length === 0 && pkt.file) {
+    try {
+      const res = await fetch(`paket/${pkt.file}?t=${Date.now()}`);
+      if (res.ok) {
+        const fullData = await res.json();
+        qList = Array.isArray(fullData.questions) ? fullData.questions : [];
+      }
+    } catch (_) {}
   }
 
-  if (subBadge) {
-    if (q.subject && q.subject.trim() !== '') {
-      subBadge.innerText = q.subject.trim();
-      subBadge.classList.remove('hidden');
+  if (qList.length === 0) {
+    alert('Butir soal pada paket ini kosong atau gagal dimuat.');
+    return;
+  }
+
+  openAdminQuestionPreview(0, {
+    questions: qList,
+    title: pkt.title || 'Preview Paket Terpublikasi'
+  });
+}
+
+function renderAdminQuestionPreview() {
+  const qList = getActivePreviewQuestions();
+  if (!Array.isArray(qList) || qList.length === 0) return;
+
+  const safeIdx = Math.max(0, Math.min(qList.length - 1, adminPreviewIndex));
+  adminPreviewIndex = safeIdx;
+  const q = qList[safeIdx];
+
+  const titleEl = document.getElementById('previewModalPacketTitle');
+  if (titleEl) {
+    titleEl.innerText = previewSourceTitle ? `Preview: ${previewSourceTitle}` : 'Preview Soal Admin';
+  }
+
+  const numBadge = document.getElementById('previewQNumBadge');
+  if (numBadge) {
+    const prefix = previewSourceTitle ? `${previewSourceTitle} • ` : '';
+    numBadge.innerText = `${prefix}Soal No. ${safeIdx + 1} dari ${qList.length}`;
+  }
+
+  const subjBadge = document.getElementById('previewQSubjectBadge');
+  if (subjBadge) {
+    if (q.subject) {
+      subjBadge.innerText = q.subject;
+      subjBadge.classList.remove('hidden');
     } else {
-      subBadge.classList.add('hidden');
+      subjBadge.classList.add('hidden');
     }
   }
 
+  const hotsBadge = document.getElementById('previewQHotsBadge');
   if (hotsBadge) {
     hotsBadge.classList.toggle('hidden', !q.isHots);
   }
 
+  const ptsBadge = document.getElementById('previewQPointsBadge');
   if (ptsBadge) {
-    ptsBadge.innerText = `Bobot: ${parseFloat(q.points) || 1}`;
+    ptsBadge.innerText = `Bobot: ${q.points ?? 2.5}`;
   }
 
-  let typeLabel = 'Pilihan Ganda';
-  if (q.type === 'mcma') typeLabel = 'Pilihan Ganda Kompleks (MCMA)';
-  else if (q.type === 'category') typeLabel = 'Pilihan Kategori';
-  if (typeBadge) typeBadge.innerText = typeLabel;
+  const typeBadge = document.getElementById('previewQTypeBadge');
+  if (typeBadge) {
+    typeBadge.innerText =
+      q.type === 'mcma'
+        ? 'Pilihan Ganda Kompleks'
+        : q.type === 'category'
+          ? 'Pilihan Kategori'
+          : 'Pilihan Ganda';
+  }
 
+  const imgBox = document.getElementById('previewQImageBox');
+  const imgEl = document.getElementById('previewQImage');
   if (imgBox && imgEl) {
     if (q.image) {
       imgEl.src = q.image;
-      imgEl.style.display = 'block';
-      imgEl.style.maxWidth = '100%';
-      imgEl.style.maxHeight = '340px';
-      imgEl.style.width = 'auto';
-      imgEl.style.height = 'auto';
-      imgEl.style.objectFit = 'contain';
       imgBox.classList.remove('hidden');
     } else {
-      imgBox.classList.add('hidden');
       imgEl.src = '';
+      imgBox.classList.add('hidden');
     }
   }
 
-  if (textEl) textEl.innerText = q.text || '(Tidak ada teks soal)';
+  const textEl = document.getElementById('previewQText');
+  if (textEl) {
+    textEl.innerText = (q.text && q.text.trim()) ? q.text : '(Tidak ada teks soal)';
+  }
+
+  const bodyEl = document.getElementById('previewQBody');
+  const ansArr = Array.isArray(q.answer) ? q.answer : [];
 
   if (bodyEl) {
-    bodyEl.innerHTML = '';
-
     if (q.type === 'category') {
-      const categories = (q.categories && q.categories.length) ? q.categories : ['Benar', 'Salah'];
-      const statements = (q.statements && q.statements.length) ? q.statements : [];
-      const keyArr = Array.isArray(q.answer) ? q.answer : [];
-
-      const thCols = categories.map(c => `<th>${c}</th>`).join('');
-      const rowsHtml = statements.map((stmt, sIdx) => {
-        const keyCat = keyArr[sIdx] || '';
-        const cells = categories.map(cat => {
-          const isKey = keyCat === cat ? 'checked' : '';
-          return `
-            <td class="cat-radio-cell" style="cursor:default;">
-              <span class="cat-radio-dot ${isKey}"></span>
-            </td>
-          `;
-        }).join('');
-        return `<tr><td>${stmt || `Pernyataan ${sIdx + 1}`}</td>${cells}</tr>`;
-      }).join('');
-
+      const cats = Array.isArray(q.categories) && q.categories.length ? q.categories : ['Benar', 'Salah'];
+      const stmts = Array.isArray(q.statements) ? q.statements : [];
       bodyEl.innerHTML = `
         <div class="cat-table-wrap">
           <table class="cat-table">
             <thead>
-              <tr><th>Pernyataan</th>${thCols}</tr>
+              <tr>
+                <th>Pernyataan</th>
+                ${cats.map(c => `<th>${c}</th>`).join('')}
+              </tr>
             </thead>
-            <tbody>${rowsHtml}</tbody>
+            <tbody>
+              ${stmts.map((st, sIdx) => `
+                <tr>
+                  <td>${st || `Pernyataan ${sIdx + 1}`}</td>
+                  ${cats.map(c => `
+                    <td class="cat-choice-cell">
+                      <span class="cat-radio-btn ${ansArr[sIdx] === c ? 'selected' : ''}"></span>
+                    </td>
+                  `).join('')}
+                </tr>
+              `).join('')}
+            </tbody>
           </table>
         </div>
       `;
-
-      if (keyTextEl) {
-        keyTextEl.innerText = statements.length > 0
-          ? statements.map((st, sIdx) => `${sIdx + 1}. ${keyArr[sIdx] || '-'}`).join(' | ')
-          : '-';
-      }
     } else {
-      const optCount = getQuestionOptionCount(q);
+      const optCount = typeof getQuestionOptionCount === 'function'
+        ? getQuestionOptionCount(q)
+        : (Array.isArray(q.options) && q.options.length ? q.options.length : 4);
       const letters = OPTION_LETTERS.slice(0, optCount);
-      const keyArr = Array.isArray(q.answer) ? q.answer : [];
 
-      letters.forEach((letter, idx) => {
-        const optText = (q.options && q.options[idx]) ? q.options[idx] : `Pilihan ${letter}`;
-        const isKey = keyArr.includes(letter);
-
-        const item = document.createElement('div');
-        item.className = `option-item ${isKey ? 'selected' : ''}`;
-        item.style.cursor = 'default';
-        item.innerHTML = `
-          <span class="opt-letter">${letter}</span>
-          <span class="opt-text">${optText}</span>
+      bodyEl.innerHTML = letters.map((letter, lIdx) => {
+        const optText = (q.options && q.options[lIdx]) ? q.options[lIdx] : `Pilihan ${letter}`;
+        const isKey = ansArr.includes(letter);
+        return `
+          <div class="option-item ${isKey ? 'selected' : ''}" style="cursor:default;">
+            <span class="opt-letter">${letter}</span>
+            <span class="opt-text">${optText}</span>
+          </div>
         `;
-        bodyEl.appendChild(item);
-      });
-
-      if (keyTextEl) {
-        keyTextEl.innerText = keyArr.length > 0 ? keyArr.join(', ') : '-';
-      }
+      }).join('');
     }
   }
 
-  if (prevBtn) prevBtn.disabled = adminPreviewIndex === 0;
-  if (nextBtn) nextBtn.disabled = adminPreviewIndex >= total - 1;
+  const keyTextEl = document.getElementById('previewQAnswerKeyText');
+  if (keyTextEl) {
+    keyTextEl.innerText = ansArr.length > 0 ? ansArr.join(', ') : '-';
+  }
 
+  const prevBtn = document.getElementById('btnPreviewPrevQ');
+  const nextBtn = document.getElementById('btnPreviewNextQ');
+  if (prevBtn) prevBtn.disabled = safeIdx === 0;
+  if (nextBtn) nextBtn.disabled = safeIdx >= qList.length - 1;
+
+  const gridEl = document.getElementById('adminPreviewNumberGrid');
   if (gridEl) {
-    gridEl.innerHTML = qList.map((itemQ, idx) => {
-      const hasBody = (itemQ.text && itemQ.text.trim() !== '') || (itemQ.image && itemQ.image.trim() !== '');
-      const hasKey = Array.isArray(itemQ.answer) && itemQ.answer.length > 0;
+    gridEl.innerHTML = qList.map((_, idx) => {
       const classes = ['num-btn'];
-      if (hasBody && hasKey) classes.push('answered');
-      if (idx === adminPreviewIndex) classes.push('current');
-
+      if (idx === safeIdx) classes.push('current');
       return `
-        <button type="button" class="${classes.join(' ')}" onclick="openAdminQuestionPreview(${idx})">
+        <button type="button" class="${classes.join(' ')}" onclick="selectAdminPreviewNumber(${idx})">
           ${idx + 1}
         </button>
       `;
